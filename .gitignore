@@ -1,1 +1,3 @@
 *.swo
+*.pyc
+__pycache__

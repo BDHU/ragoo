@@ -1,8 +1,9 @@
 from typing import Optional, List, Any, Tuple
 
-import fluid
+import torch.nn as nn
 
-LAZY_MODE = False
+
+LAZY_MODE = True
 NODE_COUNTER = 0
 
 class Op:
@@ -18,8 +19,14 @@ class Op:
 class TextOp(Op):
     """String-related operator."""
     
-    def __call__(self, *args, **kwargs):
-        return Value.make_from_op(self, args, kwargs)
+    def __call__(self, *args):
+        return Text.make_from_op(self, *args)
+    
+class OutputOp(Op):
+    """Module-related operator."""
+    
+    def __call__(self, *args):
+        return Output.make_from_op(self, *args)
 
 class Value:
     """A value node in the computational graph."""
@@ -36,7 +43,7 @@ class Value:
         self,
         op: Optional[Op],
         inputs: List["Value"],
-        *,
+        *args,
         num_outputs: int = 1,
         cached_data: List[object] = None,
         lazy_mode: Optional[bool] = None,
@@ -50,6 +57,7 @@ class Value:
         self.num_outputs = num_outputs
         self.cached_data = cached_data
         self.lazy_mode = lazy_mode
+        self.args = args
     
     def __del__(self):
         global NODE_COUNTER
@@ -60,7 +68,8 @@ class Value:
         if self.cached_data is not None:
             return self.cached_data
         self.cached_data = self.op.execute(
-            *[i.materialize() for i in self.inputs]
+            *[i.materialize() for i in self.inputs],
+            *self.args,
         )
         return self.cached_data
     
@@ -100,8 +109,8 @@ class Text(Value):
         lazy_mode=LAZY_MODE,
         **kwargs,
     ):
-        if not isinstance(data, str):
-            raise ValueError("data should be of type StringValue.")
+        if isinstance(data, Text):
+            cached_data = data.materialize()
         else:
             cached_data = data
             
@@ -148,3 +157,84 @@ class Text(Value):
     
     def __repr__(self):
         return self.materialize().__str__()
+    
+    
+class Output(Value):
+    """Base class for output."""
+    
+    def __init__(
+        self,
+        # endpoint: Any,
+        data: Any,
+        *,
+        lazy_mode=LAZY_MODE,
+        **kwargs,
+    ):
+        if isinstance(data, Output):
+            cached_data = data.materialize()
+        else:
+            cached_data = data
+            
+        # self.endpoint = endpoint
+        # self.args = args
+            
+        self._init(
+            op=None,
+            inputs=[],
+            cached_data=cached_data,
+            lazy_mode=lazy_mode,
+        )
+    
+    @staticmethod
+    def make_from_op(op: Op, inputs: List["Value"], *args) -> "Output":
+        output = Output.__new__(Output)
+        output._init(op, inputs, *args)
+        
+        if not output.lazy_mode:
+            output.materialize()
+        return output
+    
+    @staticmethod
+    def make_const(endpoint: Any, data, *, lazy_mode=LAZY_MODE) -> "Output":
+        value = Output.__new__(Output, endpoint)
+        value._init(
+            op=None,
+            inputs=[],
+            cached_data=data,
+            lazy_mode=lazy_mode,
+        )
+        return value
+    
+    # def materialize(self):
+    #     """Perform the task to materialize the cache."""
+    #     if self.cached_data is not None:
+    #         return self.cached_data
+    #     self.cached_data = self.op.execute(
+    #         *[i.materialize() for i in self.inputs],
+    #         *self.args,
+    #     )
+    #     return self.cached_data
+    
+    @property
+    def data(self):
+        return self.detach()
+    
+    @data.setter
+    def data(self, value: "Output"):
+        if not isinstance(value, Output):
+            raise ValueError("data should be of type Output.")
+        self.cached_data = value.materialize()
+        
+    @property
+    def endpoint(self):
+        return self.endpoint
+    
+    @endpoint.setter
+    def endpoint(self, endpoint: nn.Module):
+        self.endpoint = endpoint
+    
+    def detach(self):
+        return Output.make_const(self.endpoint, self.materialize())
+    
+    def __repr__(self):
+        return self.materialize().__repr__()
