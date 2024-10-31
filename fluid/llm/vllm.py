@@ -11,7 +11,7 @@ class VLLMCallModule(OutputOp):
     
 def call_vllm(llm, prompts, sampling_params, *args):
     prompts = [prompts]
-    return VLLMCallModule()(prompts, llm, sampling_params, args)
+    return VLLMCallModule()(prompts, llm, sampling_params, *args)
     
 
 class VLLM():
