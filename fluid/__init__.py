@@ -1,6 +1,6 @@
 from fluid.graph import *
-from fluid.llm.vllm import LLM
+from fluid.llm.vllm import VLLM
 
 __all__ = [
-    "LLM"
+    "VLLM"
 ]

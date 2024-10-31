@@ -1,9 +1,9 @@
 from fluid.graph import OutputOp
-from fluid import Text, Output
-from fluid.ops import call_endpoint, OutputOp
+from fluid import Text
+from fluid.ops import OutputOp
 
 import vllm
-from vllm import SamplingParams
+from vllm import SamplingParams, LLM
 
 class VLLMCallModule(OutputOp):
     def execute(self, prompts, llm, sampling_params, *args):
@@ -14,13 +14,13 @@ def call_vllm(llm, prompts, sampling_params, *args):
     return VLLMCallModule()(prompts, llm, sampling_params, args)
     
 
-class LLM():
+class VLLM():
     def __init__(
         self,
         model,
     ):
         self.model = model
-        self.llm = vllm.LLM(model=self.model)
+        self.llm = LLM(model=self.model)
     
     def generate(
         self,

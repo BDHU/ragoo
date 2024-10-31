@@ -1,3 +1,4 @@
 *.swo
 *.pyc
 __pycache__
+chroma_db
