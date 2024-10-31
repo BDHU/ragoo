@@ -21,6 +21,8 @@ from fluid.ops import text_concat
 from fluid import VLLM
 from llama_index.core import SimpleDirectoryReader, GPTVectorStoreIndex
 
+import google.generativeai as genai
+
 import getpass
 
 gemini_api_key = getpass.getpass('Gemini API Key:')
@@ -81,7 +83,7 @@ def init_index(llm, embedding_model, documents):
     
     return index
      
-def init_retriever():
+def test_retriever(query):
     # Load from disk
     load_client = chromadb.PersistentClient(path="./chroma_db")
 
@@ -107,11 +109,33 @@ def init_retriever():
     test_query_engine = index.as_query_engine()
     response = test_query_engine.query("MMLU")
     print(response)
+
+def generate_response(query):
+        # Load from disk
+    load_client = chromadb.PersistentClient(path="./chroma_db")
+
+    # Fetch the collection
+    chroma_collection = load_client.get_collection("quickstart")
+
+    # Fetch the vector store
+    vector_store = ChromaVectorStore(chroma_collection=chroma_collection)
+
+    # Get the index from the vector store
+    index = VectorStoreIndex.from_vector_store(
+        vector_store
+    )
+    query_engine = index.as_query_engine()
     
+    retrieved_info = query_engine.query(query)
+    prompt = f"Using the following information: {retrieved_info}, please answer the question: {query}"
+    model = genai.GenerativeModel("gemini-1.5-flash")
+    response = model.generate_content(prompt)
+    return response
 
 html_content = read_web("https://blog.google/technology/ai/google-gemini-ai/")
 documents = parse_data(html_content)
 embedding_model = init_embedding()
 llm = init_endpoint()
 index = init_index(llm, embedding_model, documents)
-init_retriever()
+reponse = generate_response("What is Gemini?").text
+print(reponse)
