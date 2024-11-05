@@ -19,6 +19,8 @@ import fluid
 from fluid import Text
 from fluid.ops import text_concat
 from fluid import VLLM
+from fluid.graph import GenericOp
+from fluid.utils import make_input
 from llama_index.core import SimpleDirectoryReader, GPTVectorStoreIndex
 
 import google.generativeai as genai
@@ -27,24 +29,34 @@ import getpass
 
 gemini_api_key = getpass.getpass('Gemini API Key:')
 
-def read_web(url):
-    web_documents = SimpleWebPageReader().load_data(
-        [url]
-    )
-    # Extract the content from the website data document
-    html_content = web_documents[0].text
-    return html_content
+class ReadWebModule(GenericOp):
+    def execute(self, url, *args):
+        web_documents = SimpleWebPageReader().load_data(
+            [url]
+        )
+        html_content = web_documents[0].text
+        return html_content
 
-def parse_data(html_content):
-    soup = BeautifulSoup(html_content, 'html.parser')
-    # Extract the text from the website data document
-    p_tags = soup.findAll('p')
-    text_content = ""
-    for each in p_tags:
-        text_content += each.text + "\n"
-    # Convert back to Document format
-    documents = [Document(text=text_content)]
-    return documents
+def read_web(url, *args):
+    url = make_input(url)
+    return ReadWebModule()(url, *args)
+
+class ParseDataModule(GenericOp):
+    def execute(self, html_content, *args):
+        soup = BeautifulSoup(html_content, 'html.parser')
+        # Extract the text from the website data document
+        p_tags = soup.findAll('p')
+        text_content = ""
+        for each in p_tags:
+            text_content += each.text + "\n"
+        # Convert back to Document format
+        documents = [Document(text=text_content)]
+        return documents
+
+def parse_data(html_content, *args):
+    html_content = make_input(html_content)
+    return ParseDataModule()(html_content, *args)
+
 
 def init_embedding(model="models/embedding-001"):
     from llama_index.embeddings.gemini import GeminiEmbedding
@@ -77,33 +89,29 @@ def init_index(llm, embedding_model, documents):
     )
     
     return index
-     
-def test_retriever(query):
-    # Load from disk
-    load_client = chromadb.PersistentClient(path="./chroma_db")
 
-    # Fetch the collection
-    chroma_collection = load_client.get_collection("quickstart")
+class GenModule(GenericOp):
+    def execute(self, query, *args):
+        # Load from disk
+        load_client = chromadb.PersistentClient(path="./chroma_db")
 
-    # Fetch the vector store
-    vector_store = ChromaVectorStore(chroma_collection=chroma_collection)
+        # Fetch the collection
+        chroma_collection = load_client.get_collection("quickstart")
 
-    # Get the index from the vector store
-    index = VectorStoreIndex.from_vector_store(
-        vector_store
-    )
+        # Fetch the vector store
+        vector_store = ChromaVectorStore(chroma_collection=chroma_collection)
 
-    # Check if the retriever is working by trying to fetch the relevant docs related
-    # to the phrase 'MMLU' (Multimodal Machine Learning Understanding).
-    # If the length is greater than zero, it means that the retriever is
-    # functioning well.
-    # You can ask questions about your data using a generic interface called
-    # a query engine. You have to use the `as_query_engine` function of the
-    # index to create a query engine and use the `query` function of query engine
-    # to inquire the index.
-    test_query_engine = index.as_query_engine()
-    response = test_query_engine.query("MMLU")
-    print(response)
+        # Get the index from the vector store
+        index = VectorStoreIndex.from_vector_store(
+            vector_store
+        )
+        query_engine = index.as_query_engine()
+        
+        retrieved_info = query_engine.query(query)
+        prompt = f"Using the following information: {retrieved_info}, please answer the question: {query}"
+        model = genai.GenerativeModel("gemini-1.5-flash")
+        response = model.generate_content(prompt)
+        return response
 
 def generate_response(query):
         # Load from disk
@@ -127,10 +135,11 @@ def generate_response(query):
     response = model.generate_content(prompt)
     return response
 
-html_content = read_web("https://blog.google/technology/ai/google-gemini-ai/")
-documents = parse_data(html_content)
 embedding_model = init_embedding()
 llm = init_endpoint()
+
+html_content = read_web("https://blog.google/technology/ai/google-gemini-ai/")
+documents = parse_data(html_content).materialize()
 index = init_index(llm, embedding_model, documents)
 reponse = generate_response("What is Gemini?").text
 print(reponse)

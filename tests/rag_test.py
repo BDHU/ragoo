@@ -27,11 +27,6 @@ import getpass
 
 gemini_api_key = getpass.getpass('Gemini API Key:')
 
-def create_emb(filename):
-    reader = SimpleDirectoryReader(filename)
-    index = GPTVectorStoreIndex.from_documents(reader.load_data())
-    return index
-
 def read_web(url):
     web_documents = SimpleWebPageReader().load_data(
         [url]
@@ -39,6 +34,8 @@ def read_web(url):
     # Extract the content from the website data document
     html_content = web_documents[0].text
     return html_content
+
+
 
 def parse_data(html_content):
     soup = BeautifulSoup(html_content, 'html.parser')
@@ -129,6 +126,7 @@ def generate_response(query):
     retrieved_info = query_engine.query(query)
     prompt = f"Using the following information: {retrieved_info}, please answer the question: {query}"
     model = genai.GenerativeModel("gemini-1.5-flash")
+    print(prompt)
     response = model.generate_content(prompt)
     return response
 

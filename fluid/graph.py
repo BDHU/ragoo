@@ -28,6 +28,12 @@ class OutputOp(Op):
     def __call__(self, *args):
         return Output.make_from_op(self, *args)
 
+class GenericOp(Op):
+    """General-purpose operator"""
+
+    def __call__(self, *args):
+        return Generic.make_from_op(self, *args)
+
 class Value:
     """A value node in the computational graph."""
     
@@ -98,6 +104,66 @@ class Value:
             value.materialize()
         return value
     
+class Generic(Value):
+    """General-purpose class."""
+    
+    def __init__(
+        self,
+        data: Any,
+        *args,
+        lazy_mode=LAZY_MODE,
+        **kwargs,
+    ):
+        if isinstance(data, Value):
+            cached_data = data.materialize()
+        else:
+            cached_data = data
+            
+        # self.endpoint = endpoint
+        # self.args = args
+            
+        self._init(
+            op=None,
+            inputs=[],
+            cached_data=cached_data,
+            lazy_mode=lazy_mode,
+        )
+    
+    @staticmethod
+    def make_from_op(op: Op, inputs: List["Value"], *args) -> "Generic":
+        output = Generic.__new__(Generic)
+        output._init(op, inputs, *args)
+        
+        if not output.lazy_mode:
+            output.materialize()
+        return output
+    
+    @staticmethod
+    def make_const(data, *, lazy_mode=LAZY_MODE) -> "Generic":
+        value = Generic.__new__(Generic, data)
+        value._init(
+            op=None,
+            inputs=[],
+            cached_data=data,
+            lazy_mode=lazy_mode,
+        )
+        return value
+    
+    @property
+    def data(self):
+        return self.detach()
+    
+    @data.setter
+    def data(self, value: "Value"):
+        if not isinstance(value, Value):
+            raise ValueError("data should be of type Value.")
+        self.cached_data = value.materialize()
+    
+    def detach(self):
+        return Generic.make_const(self.materialize())
+    
+    def __repr__(self):
+        return self.materialize().__repr__()
 
 class Text(Value):
     """String-related value."""
@@ -164,7 +230,6 @@ class Output(Value):
     
     def __init__(
         self,
-        # endpoint: Any,
         data: Any,
         *,
         lazy_mode=LAZY_MODE,
@@ -204,16 +269,6 @@ class Output(Value):
             lazy_mode=lazy_mode,
         )
         return value
-    
-    # def materialize(self):
-    #     """Perform the task to materialize the cache."""
-    #     if self.cached_data is not None:
-    #         return self.cached_data
-    #     self.cached_data = self.op.execute(
-    #         *[i.materialize() for i in self.inputs],
-    #         *self.args,
-    #     )
-    #     return self.cached_data
     
     @property
     def data(self):
