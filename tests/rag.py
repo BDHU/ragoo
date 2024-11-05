@@ -27,11 +27,6 @@ import getpass
 
 gemini_api_key = getpass.getpass('Gemini API Key:')
 
-def create_emb(filename):
-    reader = SimpleDirectoryReader(filename)
-    index = GPTVectorStoreIndex.from_documents(reader.load_data())
-    return index
-
 def read_web(url):
     web_documents = SimpleWebPageReader().load_data(
         [url]
