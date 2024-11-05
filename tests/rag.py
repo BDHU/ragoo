@@ -132,6 +132,7 @@ def generate_response(query):
     retrieved_info = query_engine.query(query)
     prompt = f"Using the following information: {retrieved_info}, please answer the question: {query}"
     model = genai.GenerativeModel("gemini-1.5-flash")
+    print("prompt: ", prompt)
     response = model.generate_content(prompt)
     return response
 

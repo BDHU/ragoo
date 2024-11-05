@@ -90,7 +90,9 @@ class Value:
         value._init(
             op=None,
             inputs=[],
-            cached_data=data,
+            cached_data=data
+            if not isinstance(data, Value)
+            else data.materialize(),
             lazy_mode=lazy_mode,
         )
         return value
@@ -144,7 +146,9 @@ class Generic(Value):
         value._init(
             op=None,
             inputs=[],
-            cached_data=data,
+            cached_data=data
+            if not isinstance(data, Value)
+            else data.materialize(),
             lazy_mode=lazy_mode,
         )
         return value
@@ -202,7 +206,9 @@ class Text(Value):
         value._init(
             op=None,
             inputs=[],
-            cached_data=data,
+            cached_data=data
+            if not isinstance(data, Value)
+            else data.materialize(),
             lazy_mode=lazy_mode,
         )
         return value
@@ -265,7 +271,9 @@ class Output(Value):
         value._init(
             op=None,
             inputs=[],
-            cached_data=data,
+            cached_data=data
+            if not isinstance(data, Value)
+            else data.materialize(),
             lazy_mode=lazy_mode,
         )
         return value
