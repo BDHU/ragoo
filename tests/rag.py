@@ -16,11 +16,9 @@ import chromadb
 import re
 
 import fluid
-from fluid import Text
-from fluid.ops import text_concat
+from fluid import GenericNode
 from fluid import VLLM
-from fluid.graph import GenericOp
-from fluid.utils import make_input
+from fluid.core.graph import GenericOp
 from llama_index.core import SimpleDirectoryReader, GPTVectorStoreIndex
 
 import google.generativeai as genai
@@ -30,19 +28,18 @@ import getpass
 gemini_api_key = getpass.getpass('Gemini API Key:')
 
 class ReadWebModule(GenericOp):
-    def execute(self, url, *args):
+    def execute(self, url):
         web_documents = SimpleWebPageReader().load_data(
             [url]
         )
         html_content = web_documents[0].text
         return html_content
 
-def read_web(url, *args):
-    url = make_input(url)
-    return ReadWebModule()(url, *args)
+def read_web(url):
+    return ReadWebModule()(url)
 
 class ParseDataModule(GenericOp):
-    def execute(self, html_content, *args):
+    def execute(self, html_content):
         soup = BeautifulSoup(html_content, 'html.parser')
         # Extract the text from the website data document
         p_tags = soup.findAll('p')
@@ -53,9 +50,8 @@ class ParseDataModule(GenericOp):
         documents = [Document(text=text_content)]
         return documents
 
-def parse_data(html_content, *args):
-    html_content = make_input(html_content)
-    return ParseDataModule()(html_content, *args)
+def parse_data(html_content):
+    return ParseDataModule()(html_content)
 
 
 def init_embedding(model="models/embedding-001"):
@@ -140,7 +136,7 @@ embedding_model = init_embedding()
 llm = init_endpoint()
 
 html_content = read_web("https://blog.google/technology/ai/google-gemini-ai/")
-documents = parse_data(html_content).materialize()
+documents = parse_data(html_content).get()
 index = init_index(llm, embedding_model, documents)
 reponse = generate_response("What is Gemini?").text
 print(reponse)

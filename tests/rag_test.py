@@ -17,7 +17,7 @@ import re
 
 import fluid
 from fluid import Text
-from fluid.ops import text_concat
+from fluid.core.ops import text_concat
 from fluid import VLLM
 from llama_index.core import SimpleDirectoryReader, GPTVectorStoreIndex
 

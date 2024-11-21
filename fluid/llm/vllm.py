@@ -1,18 +1,13 @@
-from fluid.graph import OutputOp
-from fluid import Text
-from fluid.ops import OutputOp
+from fluid import GenericNode
+from fluid.core.graph import Node
+from fluid.core.ops import callModule
 
 import vllm
 from vllm import SamplingParams, LLM
-
-class VLLMCallModule(OutputOp):
-    def execute(self, prompts, llm, sampling_params, *args):
-        return llm.generate(prompts, sampling_params)
     
-def call_vllm(llm, prompts, sampling_params, *args):
-    prompts = [prompts]
-    return VLLMCallModule()(prompts, llm, sampling_params, *args)
-    
+def call_vllm(llm, prompts, sampling_params, *args, **kwargs):
+    # prompts = [prompts]
+    return callModule()(llm, prompts, sampling_params, *args, **kwargs)
 
 class VLLM():
     def __init__(
@@ -24,9 +19,10 @@ class VLLM():
     
     def generate(
         self,
-        prompts,
-        sampling_params: SamplingParams = None,
+        prompts: Node,
+        sampling_params: SamplingParams,
+        *args,
+        **kwargs,
     ):
-        prompts = Text(prompts)
-        output = call_vllm(self.llm, prompts, sampling_params)
+        output = call_vllm(self.llm.generate, prompts, sampling_params, *args, **kwargs)
         return output
