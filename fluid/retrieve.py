@@ -1,3 +1,5 @@
+from typing import List, Any
+
 import requests
 from requests.exceptions import HTTPError
 
@@ -39,25 +41,50 @@ class ChromaRetriever(Retriever):
             raise ValueError(f"ChromaRetriever only supports backend 'chroma'. Got {backend}")
         super().__init__(backend=backend, *args, **kwargs)
         self._init(*args, **kwargs)
-        
-    def __del__(
-        self,
-    ):
-        self.client.delete_collection(self.collection)
     
     def _init(
         self,
         *,
         path="./chroma_db",
-        collection="quickstart",
-        embedding_func=None,
+        collection_name="quickstart",
+        embedding_function=None,
     ):
         import chromadb
         # 1. create a collection
         self.client = chromadb.PersistentClient(path=path)
-        self.collection = self.client.get_or_create_collection(collection)
+        if embedding_function is not None:
+            self.collection = self.client.get_or_create_collection(collection_name, embedding_function=embedding_function)
+        else:
+            self.collection = self.client.get_or_create_collection(collection_name)
+
+    def add(
+        self,
+        data: List[Any],
+        ids=None,
+    ):
+        print(1)
+        if ids is None:
+            data_ids = list(map(lambda tup: f"id{tup[0]}", enumerate(data)))
+        self.collection.add(documents=data, ids=data_ids)
+        print(2)
         
-        # TODO
+    @fluid.make
+    def query(
+        self,
+        *args,
+        **kwargs,
+    ) -> Any:
+        """
+        Executes a query on the collection.
+        This method forwards all arguments and keyword arguments to the 
+        `query` method of the `collection` attribute.
+        Args:
+            *args: Variable length argument list.
+            **kwargs: Arbitrary keyword arguments.
+        Returns:
+            The result of the `collection.query` method.
+        """
+        return self.collection.query(*args, **kwargs)
 
 class BingRetriever(Retriever):
     """

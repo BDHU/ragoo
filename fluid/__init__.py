@@ -1,7 +1,7 @@
 from fluid.core.graph import *
 # from fluid.llm.vllm import VLLM
 from fluid.utils import make
-from fluid.retrieve import BingRetriever
+from fluid.retrieve import BingRetriever, ChromaRetriever
 from fluid.generate import GoogleGenerator
 
 __all__ = [
@@ -9,4 +9,5 @@ __all__ = [
     "make",
     "BingRetriever",
     "GoogleGenerator",
+    "ChromaRetriever",
 ]
