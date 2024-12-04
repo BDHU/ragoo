@@ -1,5 +1,5 @@
 import sys, os
-worksapce_dir = '/home/edwardhu/workspace/fluid'
+worksapce_dir = '/home/edwardhu/workspace/ragoo'
 sys.path.append(worksapce_dir)
 
 from bs4 import BeautifulSoup
@@ -15,10 +15,9 @@ from llama_index.vector_stores.chroma import ChromaVectorStore
 import chromadb
 import re
 
-import fluid
-from fluid import GenericNode
-from fluid import VLLM
-from fluid.core.graph import GenericOp
+import ragoo
+from ragoo import GenericNode
+from ragoo.core.graph import GenericOp
 from llama_index.core import SimpleDirectoryReader, GPTVectorStoreIndex
 
 import google.generativeai as genai

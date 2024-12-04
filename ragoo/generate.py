@@ -1,6 +1,6 @@
 from typing import Any
 
-import fluid
+import ragoo
 
 class Generator:
     def __init__(
@@ -41,7 +41,7 @@ class GoogleGenerator(Generator):
         super().__init__(model=model, API_KEY=API_KEY)
         genai.configure(api_key=self.API_KEY)
 
-    @fluid.make
+    @ragoo.make
     def generate(
         self,
         prompt: str,

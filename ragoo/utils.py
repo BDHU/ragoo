@@ -1,5 +1,5 @@
-from fluid.core.graph import Node, GenericNode
-from fluid.core.ops import callModule
+from ragoo.core.graph import Node, GenericNode
+from ragoo.core.ops import callModule
 
 def make_input(*args):
     """Turn inputs into a single list so materializa() can work properly"""

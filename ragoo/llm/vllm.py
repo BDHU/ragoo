@@ -1,7 +1,7 @@
-import fluid
-from fluid import GenericNode
-from fluid.core.graph import Node
-from fluid.core.ops import callModule
+import ragoo
+from ragoo import GenericNode
+from ragoo.core.graph import Node
+from ragoo.core.ops import callModule
 
 import vllm
 from vllm import SamplingParams, LLM

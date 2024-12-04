@@ -4,14 +4,14 @@ from urllib.request import urlopen
 
 import chromadb.utils.embedding_functions as embedding_functions
 
-worksapce_dir = '/home/edwardhu/workspace/fluid'
+worksapce_dir = '/home/edwardhu/workspace/ragoo'
 sys.path.append(worksapce_dir)
 
-import fluid
+import ragoo
 
-from fluid import BingRetriever, make, GoogleGenerator, ChromaRetriever
+from ragoo import BingRetriever, make, GoogleGenerator, ChromaRetriever
 
-@fluid.make
+@ragoo.make
 def parse_results(results):
     if results is None:
         return []

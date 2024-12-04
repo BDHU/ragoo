@@ -1,11 +1,11 @@
 import sys
-worksapce_dir = '/home/edwardhu/workspace/fluid'
+worksapce_dir = '/home/edwardhu/workspace/ragoo'
 sys.path.append(worksapce_dir)
 
-import fluid
-from fluid import GenericNode
-from fluid.core.ops import text_concat
-from fluid import VLLM
+import ragoo
+from ragoo import GenericNode
+from ragoo.core.ops import text_concat
+from ragoo import VLLM
 
 from vllm import SamplingParams
 

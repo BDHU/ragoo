@@ -1,17 +1,17 @@
 import sys, os, time
 
-worksapce_dir = '/home/edwardhu/workspace/fluid'
+worksapce_dir = '/home/edwardhu/workspace/ragoo'
 sys.path.append(worksapce_dir)
 
-import fluid
+import ragoo
 
-@fluid.make
+@ragoo.make
 def step_1():
     time.sleep(2)
     print("step 1 print")
     return "step 1"
 
-@fluid.make
+@ragoo.make
 def step_2(s_1):
     print("Sleeping for 2 seconds...")
     time.sleep(2)

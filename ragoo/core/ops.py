@@ -2,7 +2,7 @@
 from typing import Any, Callable
 
 
-from fluid.core.graph import GenericOp, CallOp
+from ragoo.core.graph import GenericOp, CallOp
 
 class TextConcat(GenericOp):
     def execute(self, a: str, b: str) -> str:

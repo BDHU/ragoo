@@ -3,7 +3,7 @@ from typing import List, Any
 import requests
 from requests.exceptions import HTTPError
 
-import fluid
+import ragoo
 
 SUPPORTED_DATABASES = [
     "chroma",
@@ -62,13 +62,11 @@ class ChromaRetriever(Retriever):
         data: List[Any],
         ids=None,
     ):
-        print(1)
         if ids is None:
             data_ids = list(map(lambda tup: f"id{tup[0]}", enumerate(data)))
         self.collection.add(documents=data, ids=data_ids)
-        print(2)
         
-    @fluid.make
+    @ragoo.make
     def query(
         self,
         *args,
@@ -113,7 +111,7 @@ class BingRetriever(Retriever):
     def __call__(self, *args, **kwargs):
         return self.search(*args, **kwargs)
     
-    @fluid.make
+    @ragoo.make
     def search(
         self,
         query,
