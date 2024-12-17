@@ -31,13 +31,14 @@ class GoogleGenerator(Generator):
         API_KEY,
         model=None,
         model_name="gemini-1.5-flash",
+        system_instruction=None
     ) -> None:
         if model is None and model_name is None:
             raise ValueError("Either model or model_name must be provided")
         import google.generativeai as genai
         if model is None:
             self.model_name = model_name
-            model = genai.GenerativeModel(model_name=model_name)
+            model = genai.GenerativeModel(model_name=model_name, system_instruction=system_instruction)
         super().__init__(model=model, API_KEY=API_KEY)
         genai.configure(api_key=self.API_KEY)
 

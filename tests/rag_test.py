@@ -1,6 +1,6 @@
 import sys, os
-worksapce_dir = '/home/edwardhu/workspace/ragoo'
-sys.path.append(worksapce_dir)
+
+sys.path.append(os.environ['WORKSPACE_DIR'])
 
 from bs4 import BeautifulSoup
 from llama_index.core import Document

@@ -118,7 +118,7 @@ class Node:
 class GenericNode(Node):
     """General-purpose class.
         
-        opration defined by custom op
+        operation defined by custom op
     """
     
     def __init__(
