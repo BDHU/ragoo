@@ -4,7 +4,7 @@ import chromadb.utils.embedding_functions as embedding_functions
 
 sys.path.append(os.environ['WORKSPACE_DIR'])
 
-from ragoo import ChromaRetriever, GoogleGenerator
+from ragoo import ChromaRetriever
 from algorithms.ircot import ircot
 
 google_ef = embedding_functions.GoogleGenerativeAiEmbeddingFunction(api_key=os.environ['GOOGLE_KEY'])
