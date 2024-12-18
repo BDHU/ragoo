@@ -1,10 +1,9 @@
 import sys
 import os
-import chromadb.utils.embedding_functions as embedding_functions
 
-sys.path.append(os.environ['WORKSPACE_DIR'])
+sys.path.append(os.environ["WORKSPACE_DIR"])
 
-from ragoo import ChromaRetriever, GoogleGenerator
+from ragoo import GoogleGenerator
 
 ircot_reason_instruction = (
     "You serve as an intelligent assistant, adept at facilitating users through complex, multi-hop reasoning across "
@@ -27,19 +26,32 @@ Q: When did the director of film Laughter In Hell die?
 A: The film Laughter In Hell was directed by Edward L. Cahn. Edward L. Cahn died on August 25, 1963. So the answer is: August 25, 1963.
 """
 
+google_gen = GoogleGenerator(
+    API_KEY=os.environ["GOOGLE_KEY"],
+    system_instruction=ircot_reason_instruction + "\n\n" + few_shot_examples,
+)
 
-def ircot(query, retriever, generator, max_steps=5, top_k=1):
+
+def ircot(query: str, retriever,top_k: int, max_steps: int):
+    """
+    @param query: The question to be answered
+    @param top_k: The number of passages to retrieve
+    @param max_steps: The maximum number of steps to take
+    """
+
     def flatten_list(l):
         return [item for sublist in l for item in sublist]
-    
+
     query_result = retriever.query(query_texts=[query], n_results=top_k).get()["documents"]
     retrieved_passages = flatten_list(query_result)
     responses = []
 
     for _ in range(max_steps):
-        prompt = f"{retrieved_passages}\nQuestion: {query}\nThought: {' '.join(responses)}"
+        prompt = (
+            f"{retrieved_passages}\nQuestion: {query}\nThought: {' '.join(responses)}"
+        )
 
-        response = generator(prompt).get()
+        response = google_gen(prompt).get()
         responses.append(response)
 
         if "So the answer is:" in response:
@@ -48,26 +60,3 @@ def ircot(query, retriever, generator, max_steps=5, top_k=1):
         new_passages = retriever.query(query_texts=[response], n_results=top_k).get()["documents"]
         retrieved_passages = list(set(retrieved_passages + flatten_list(new_passages)))
     return responses, retrieved_passages
-
-# Test the IRCOT function
-def add_passages(data):
-    """Adds multiple passages to the retriever with unique IDs."""
-    data_ids = [f"doc_{i}" for i in range(len(data))]
-    retriever.collection.add(documents=data, ids=data_ids)
-
-google_ef = embedding_functions.GoogleGenerativeAiEmbeddingFunction(api_key=os.environ['GOOGLE_KEY'])
-retriever = ChromaRetriever(embedding_function=google_ef)
-
-google_gen = GoogleGenerator(
-    API_KEY=os.environ['GOOGLE_KEY'],
-    system_instruction=ircot_reason_instruction + "\n\n" + few_shot_examples
-)
-
-add_passages([
-    "The Lost Gravity was manufactured by Mack Rides.",
-    "Mack Rides is a German company that manufactures roller coasters and other amusement rides."
-])
-
-responses, final_passages = ircot("In what country was Lost Gravity manufactured?", retriever, google_gen)
-print("Final Responses:", responses)
-print("Retrieved Passages:", final_passages)
