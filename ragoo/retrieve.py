@@ -84,7 +84,7 @@ class ChromaRetriever(Retriever):
             The result of the `collection.query` method.
         """
         return self.collection.query(*args, **kwargs)
-
+    
     def similarity_search(
         self,
         query,

@@ -12,15 +12,16 @@ from ragoo import GoogleGenerator, ChromaRetriever
 
 
 class HippoRAG:
-    def __init__(self, embedding_function):
+    def __init__(self, embedding_function, retriever):
         self.kg = nx.Graph()
         self.p_matrix = None
         self.ef = embedding_function
         self.noun_phrase_index = {}
-        self.passages = []
         self.similarity_threshold = 0.9
-        self.retriever = ChromaRetriever(
-            collection_name="hippo_rag",
+        self.retriever = retriever
+        self.passages = []
+        self.entity_retriever = ChromaRetriever(
+            collection_name="hippo_rag_entities",
             embedding_function=self.ef,
             metadata={"hnsw:space": "cosine"},
         )
@@ -47,11 +48,10 @@ class HippoRAGIndexer:
             ),
         )
 
-    def add_passages(self, passages):
-        self.hippo_rag.passages.extend(passages)
+    def initialize_passages(self):
+        self.hippo_rag.passages = self.hippo_rag.retriever.collection.get()["documents"]
 
-        # Extract triples from passages and add them to the graph
-        for passage in passages:
+        for passage in self.hippo_rag.passages:
             triples = self.extract_triples([passage])
             for subject, relation, obj in triples:
                 self.hippo_rag.kg.add_edge(subject, obj, relation=relation)
@@ -90,11 +90,11 @@ class HippoRAGIndexer:
                 documents.append(node)
                 ids.append(str(self.hippo_rag.noun_phrase_index[node]))
 
-        self.hippo_rag.retriever.collection.add(documents=documents, ids=ids)
+        self.hippo_rag.entity_retriever.collection.add(documents=documents, ids=ids)
 
     def add_synonymy_edges(self):
         nodes = list(self.hippo_rag.kg.nodes)
-        results = self.hippo_rag.retriever.similarity_search(
+        results = self.hippo_rag.entity_retriever.similarity_search(
             nodes, self.hippo_rag.similarity_threshold
         )
 
@@ -142,7 +142,7 @@ class HippoRAGRetriever:
         ).get()
 
         noun_phrases = list(map(str.strip, response.strip().split(",")))
-        results = self.hippo_rag.retriever.similarity_search(
+        results = self.hippo_rag.entity_retriever.similarity_search(
             noun_phrases, self.hippo_rag.similarity_threshold
         )
 
@@ -191,8 +191,8 @@ class HippoRAGRetriever:
 
 
 class HippoRAGAlgorithm:
-    def __init__(self, embedding_function):
-        self.hippo_rag = HippoRAG(embedding_function)
+    def __init__(self, embedding_function, retriever):
+        self.hippo_rag = HippoRAG(embedding_function, retriever)
         self.hippo_rag_indexer = HippoRAGIndexer(self.hippo_rag)
         self.hippo_rag_retriever = HippoRAGRetriever(self.hippo_rag)
 
@@ -201,8 +201,8 @@ class HippoRAGAlgorithm:
         ranked_nodes = self.hippo_rag_retriever.personalized_pagerank(query_nodes).get()
         return self.hippo_rag_retriever.retrieve(ranked_nodes, k)
 
-    def index(self, passages):
-        self.hippo_rag_indexer.add_passages(passages)
+    def index(self):
+        self.hippo_rag_indexer.initialize_passages()
         self.hippo_rag_indexer.update_entities().get()
         self.hippo_rag_indexer.compute_p_matrix().get()
         self.hippo_rag_indexer.add_synonymy_edges()
