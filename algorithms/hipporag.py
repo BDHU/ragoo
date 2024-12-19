@@ -2,10 +2,11 @@ import sys
 import os
 import networkx as nx
 import numpy as np
-import chromadb.utils.embedding_functions as embedding_functions
 import matplotlib.pyplot as plt
 
 sys.path.append(os.environ["WORKSPACE_DIR"])
+
+import ragoo
 
 from ragoo import GoogleGenerator
 
@@ -49,41 +50,15 @@ class HippoRAGIndexer:
             ),
         )
 
-    def add_to_graph(self, passages):
+    def add_passages(self, passages):
         self.hippo_rag.passages.extend(passages)
-
+        
+        # Extract triples from passages and add them to the graph
         for passage in passages:
             triples = self.extract_triples([passage])
             for subject, relation, obj in triples:
                 self.hippo_rag.kg.add_edge(subject, obj, relation=relation)
 
-        for node in self.hippo_rag.kg.nodes:
-            if node not in self.hippo_rag.noun_phrase_index:
-                self.hippo_rag.noun_phrase_index[node] = len(
-                    self.hippo_rag.noun_phrase_index
-                )
-            if node not in self.hippo_rag.entity_embeddings:
-                self.hippo_rag.entity_embeddings[node] = self.hippo_rag.ef([node])
-
-        self.hippo_rag.p_matrix = np.zeros(
-            (len(self.hippo_rag.kg.nodes), len(passages))
-        )
-        for i, passage in enumerate(passages):
-            passage = passage.lower()
-            for node in self.hippo_rag.kg.nodes:
-                self.hippo_rag.p_matrix[
-                    self.hippo_rag.noun_phrase_index[node], i
-                ] = passage.count(node)
-
-        for node in self.hippo_rag.kg.nodes:
-            for neighbor in self.hippo_rag.kg.nodes:
-                if node != neighbor:
-                    similarity = cosine_similarity(
-                        self.hippo_rag.entity_embeddings[node],
-                        self.hippo_rag.entity_embeddings[neighbor],
-                    )
-                    if similarity >= similarity_threshold:
-                        self.hippo_rag.kg.add_edge(node, neighbor, relation="synonymy")
 
     def extract_triples(self, passage):
         prompt = f"""
@@ -106,6 +81,41 @@ class HippoRAGIndexer:
 
         return triples
 
+    @ragoo.make
+    def update_entities(self):
+        # Index noun phrases and generate embeddings
+        for node in self.hippo_rag.kg.nodes:
+            if node not in self.hippo_rag.noun_phrase_index:
+                self.hippo_rag.noun_phrase_index[node] = len(
+                    self.hippo_rag.noun_phrase_index
+                )
+            if node not in self.hippo_rag.entity_embeddings:
+                self.hippo_rag.entity_embeddings[node] = self.hippo_rag.ef([node])
+
+    @ragoo.make
+    def add_synonymy_edges(self):
+        for node in self.hippo_rag.kg.nodes:
+            for neighbor in self.hippo_rag.kg.nodes:
+                if node != neighbor:
+                    similarity = cosine_similarity(
+                        self.hippo_rag.entity_embeddings[node],
+                        self.hippo_rag.entity_embeddings[neighbor],
+                    )
+                    if similarity >= similarity_threshold:
+                        self.hippo_rag.kg.add_edge(node, neighbor, relation="synonymy")
+    
+    @ragoo.make
+    def compute_p_matrix(self):
+        self.hippo_rag.p_matrix = np.zeros(
+            (len(self.hippo_rag.kg.nodes), len(self.hippo_rag.passages))
+        )
+        for i, passage in enumerate(self.hippo_rag.passages):
+            passage = passage.lower()
+            for node in self.hippo_rag.kg.nodes:
+                self.hippo_rag.p_matrix[
+                    self.hippo_rag.noun_phrase_index[node], i
+                ] = passage.count(node)
+
 
 class HippoRAGRetriever:
     def __init__(self, hippo_rag: HippoRAG):
@@ -120,6 +130,7 @@ class HippoRAGRetriever:
                 "Provide the noun phrases ONLY, separated by commas."
             ),
         )
+        self.alpha = 0.5 # PPR Damping factor
 
     def get_query_nodes(self, query):
         """
@@ -143,12 +154,8 @@ class HippoRAGRetriever:
 
         return node_scores
 
-    def retrieve(self, query, k):
-        """
-        Retrieves the relevant nodes for the given query using personalized PageRank.
-        """
-        query_nodes = self.get_query_nodes(query)
-
+    @ragoo.make
+    def personalized_pagerank(self, query_nodes):
         node_specificity = {
             node: 1
             / np.count_nonzero(
@@ -167,11 +174,13 @@ class HippoRAGRetriever:
                 node: weight / total_weight for node, weight in personalization.items()
             }
 
-        alpha = 0.5  # Damping factor
         scores = nx.pagerank(
-            self.hippo_rag.kg, personalization=personalization, alpha=alpha
+            self.hippo_rag.kg, personalization=personalization, alpha=self.alpha
         )
-        ranked_nodes = sorted(scores.items(), key=lambda x: x[1], reverse=True)
+        return sorted(scores.items(), key=lambda x: x[1], reverse=True)
+    
+    @ragoo.make
+    def retrieve(self, ranked_nodes, k):
         p_matrix_copy = self.hippo_rag.p_matrix.copy()
   
         for node, score in ranked_nodes:
@@ -189,10 +198,16 @@ class HippoRAGAlgorithm:
         self.retriever = HippoRAGRetriever(self.hippo_rag)
 
     def __call__(self, query, k):
-        return self.retriever.retrieve(query, k)
+        query_nodes = self.retriever.get_query_nodes(query)
+        ranked_nodes = self.retriever.personalized_pagerank(query_nodes).get()
+        return self.retriever.retrieve(ranked_nodes, k)
+
 
     def index(self, passages):
-        self.indexer.add_to_graph(passages)
+        self.indexer.add_passages(passages)
+        self.indexer.update_entities().get()
+        self.indexer.compute_p_matrix().get()
+        self.indexer.add_synonymy_edges().get()
 
     def get_kg(self):
         return self.hippo_rag.kg

@@ -3,6 +3,8 @@ import os
 
 sys.path.append(os.environ["WORKSPACE_DIR"])
 
+import ragoo
+
 from ragoo import GoogleGenerator
 
 ircot_reason_instruction = (
@@ -30,7 +32,6 @@ google_gen = GoogleGenerator(
     API_KEY=os.environ["GOOGLE_KEY"],
     system_instruction=ircot_reason_instruction + "\n\n" + few_shot_examples,
 )
-
 
 def ircot(query: str, retriever,top_k: int, max_steps: int):
     """
