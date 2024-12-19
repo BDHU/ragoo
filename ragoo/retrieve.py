@@ -48,14 +48,15 @@ class ChromaRetriever(Retriever):
         path="./chroma_db",
         collection_name="quickstart",
         embedding_function=None,
+        metadata=None,
     ):
         import chromadb
         # 1. create a collection
         self.client = chromadb.PersistentClient(path=path)
         if embedding_function is not None:
-            self.collection = self.client.get_or_create_collection(collection_name, embedding_function=embedding_function)
+            self.collection = self.client.get_or_create_collection(collection_name, embedding_function=embedding_function, metadata=metadata)
         else:
-            self.collection = self.client.get_or_create_collection(collection_name)
+            self.collection = self.client.get_or_create_collection(collection_name, metadata=metadata)
 
     def add(
         self,
@@ -83,6 +84,52 @@ class ChromaRetriever(Retriever):
             The result of the `collection.query` method.
         """
         return self.collection.query(*args, **kwargs)
+
+    def similarity_search(
+        self,
+        query,
+        threshold: float = 0.5,
+    ) -> List[dict]:
+        """
+        Perform a similarity search and filter results by a cosine similarity threshold.
+
+        Args:
+            query: The query text used to perform the similarity search.
+            threshold (float): The similarity threshold. Only results with cosine similarity
+                            greater than or equal to this threshold are included.
+
+        Returns:
+            List[List[dict]]: A list of results for each query. Each query's results are a list of
+                            dictionaries containing the document, id, and similarity score. Results
+                            are filtered by the threshold.
+        """
+        results = self.query(
+            query_texts=query,
+            n_results=self.collection.count(),
+            include=["documents", "distances"],
+        ).get()
+
+        query_results = []
+        for query_index in range(len(results["documents"])):
+            documents = results["documents"][query_index]
+            distances = results["distances"][query_index]
+            ids = results["ids"][query_index]
+
+            filtered_results = []
+            for document, distance, doc_id in zip(documents, distances, ids):
+                similarity = 1 - distance
+                if similarity >= threshold:
+                    filtered_results.append(
+                        {
+                            "id": doc_id,
+                            "document": document,
+                            "similarity": similarity,
+                        }
+                    )
+
+            query_results.append(filtered_results)
+
+        return query_results
 
 class BingRetriever(Retriever):
     """

@@ -33,7 +33,8 @@ google_gen = GoogleGenerator(
     system_instruction=ircot_reason_instruction + "\n\n" + few_shot_examples,
 )
 
-def ircot(query: str, retriever,top_k: int, max_steps: int):
+
+def ircot(query: str, retriever, top_k: int, max_steps: int):
     """
     @param query: The question to be answered
     @param top_k: The number of passages to retrieve
@@ -43,7 +44,9 @@ def ircot(query: str, retriever,top_k: int, max_steps: int):
     def flatten_list(l):
         return [item for sublist in l for item in sublist]
 
-    query_result = retriever.query(query_texts=[query], n_results=top_k).get()["documents"]
+    query_result = retriever.query(query_texts=[query], n_results=top_k).get()[
+        "documents"
+    ]
     retrieved_passages = flatten_list(query_result)
     responses = []
 
@@ -58,6 +61,8 @@ def ircot(query: str, retriever,top_k: int, max_steps: int):
         if "So the answer is:" in response:
             break
 
-        new_passages = retriever.query(query_texts=[response], n_results=top_k).get()["documents"]
+        new_passages = retriever.query(query_texts=[response], n_results=top_k).get()[
+            "documents"
+        ]
         retrieved_passages = list(set(retrieved_passages + flatten_list(new_passages)))
     return responses, retrieved_passages

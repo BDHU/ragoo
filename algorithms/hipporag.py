@@ -8,25 +8,22 @@ sys.path.append(os.environ["WORKSPACE_DIR"])
 
 import ragoo
 
-from ragoo import GoogleGenerator
+from ragoo import GoogleGenerator, ChromaRetriever
 
-
-def cosine_similarity(a, b):
-    a = np.array(a).flatten()
-    b = np.array(b).flatten()
-
-    return np.dot(a, b) / (np.linalg.norm(a) * np.linalg.norm(b))
-
-similarity_threshold = 0.9
 
 class HippoRAG:
     def __init__(self, embedding_function):
         self.kg = nx.Graph()
         self.p_matrix = None
         self.ef = embedding_function
-        self.entity_embeddings = {}
         self.noun_phrase_index = {}
         self.passages = []
+        self.similarity_threshold = 0.9
+        self.retriever = ChromaRetriever(
+            collection_name="hippo_rag",
+            embedding_function=self.ef,
+            metadata={"hnsw:space": "cosine"},
+        )
 
 
 class HippoRAGIndexer:
@@ -52,13 +49,12 @@ class HippoRAGIndexer:
 
     def add_passages(self, passages):
         self.hippo_rag.passages.extend(passages)
-        
+
         # Extract triples from passages and add them to the graph
         for passage in passages:
             triples = self.extract_triples([passage])
             for subject, relation, obj in triples:
                 self.hippo_rag.kg.add_edge(subject, obj, relation=relation)
-
 
     def extract_triples(self, passage):
         prompt = f"""
@@ -83,27 +79,32 @@ class HippoRAGIndexer:
 
     @ragoo.make
     def update_entities(self):
-        # Index noun phrases and generate embeddings
+        documents = []
+        ids = []
+
         for node in self.hippo_rag.kg.nodes:
             if node not in self.hippo_rag.noun_phrase_index:
                 self.hippo_rag.noun_phrase_index[node] = len(
                     self.hippo_rag.noun_phrase_index
                 )
-            if node not in self.hippo_rag.entity_embeddings:
-                self.hippo_rag.entity_embeddings[node] = self.hippo_rag.ef([node])
+                documents.append(node)
+                ids.append(str(self.hippo_rag.noun_phrase_index[node]))
 
-    @ragoo.make
+        self.hippo_rag.retriever.collection.add(documents=documents, ids=ids)
+
     def add_synonymy_edges(self):
-        for node in self.hippo_rag.kg.nodes:
-            for neighbor in self.hippo_rag.kg.nodes:
-                if node != neighbor:
-                    similarity = cosine_similarity(
-                        self.hippo_rag.entity_embeddings[node],
-                        self.hippo_rag.entity_embeddings[neighbor],
+        nodes = list(self.hippo_rag.kg.nodes)
+        results = self.hippo_rag.retriever.similarity_search(
+            nodes, self.hippo_rag.similarity_threshold
+        )
+
+        for node, result in zip(nodes, results):
+            for synonym in result:
+                if synonym["document"] != node:
+                    self.hippo_rag.kg.add_edge(
+                        node, synonym["document"], relation="synonym"
                     )
-                    if similarity >= similarity_threshold:
-                        self.hippo_rag.kg.add_edge(node, neighbor, relation="synonymy")
-    
+
     @ragoo.make
     def compute_p_matrix(self):
         self.hippo_rag.p_matrix = np.zeros(
@@ -126,11 +127,11 @@ class HippoRAGRetriever:
                 "Extract the key noun phrases in the following question: {query}\n"
                 "Here is an example:\n"
                 "Question: 'Who developed the theory of relativity?'\n"
-                'Noun Phrases: who, developed, theory of relativity\n'
+                "Noun Phrases: who, developed, theory of relativity\n"
                 "Provide the noun phrases ONLY, separated by commas."
             ),
         )
-        self.alpha = 0.5 # PPR Damping factor
+        self.alpha = 0.5  # PPR Damping factor
 
     def get_query_nodes(self, query):
         """
@@ -140,19 +141,17 @@ class HippoRAGRetriever:
             f"Retrieve the key noun phrases of the following Question: {query}"
         ).get()
 
-        noun_phrases = map(str.strip, response.strip().split(","))
-        node_scores = {}
+        noun_phrases = list(map(str.strip, response.strip().split(",")))
+        results = self.hippo_rag.retriever.similarity_search(
+            noun_phrases, self.hippo_rag.similarity_threshold
+        )
 
-        for noun_phrase in noun_phrases:
-            noun_phrase_embeddings = self.hippo_rag.ef([noun_phrase])[0]
-            for entity, entity_embedding in self.hippo_rag.entity_embeddings.items():
-                similarity = cosine_similarity(
-                    noun_phrase_embeddings, entity_embedding
-                )
-                if similarity >= similarity_threshold:
-                    node_scores[entity] = similarity
+        query_nodes = set()
+        for result in results:
+            for node in result:
+                query_nodes.add(node["document"])
 
-        return node_scores
+        return query_nodes
 
     @ragoo.make
     def personalized_pagerank(self, query_nodes):
@@ -178,15 +177,15 @@ class HippoRAGRetriever:
             self.hippo_rag.kg, personalization=personalization, alpha=self.alpha
         )
         return sorted(scores.items(), key=lambda x: x[1], reverse=True)
-    
+
     @ragoo.make
     def retrieve(self, ranked_nodes, k):
         p_matrix_copy = self.hippo_rag.p_matrix.copy()
-  
+
         for node, score in ranked_nodes:
             index = self.hippo_rag.noun_phrase_index[node]
             p_matrix_copy[index, :] *= score
-        
+
         top_k_indices = np.argsort(p_matrix_copy.sum(axis=0))[-k:]
         return [self.hippo_rag.passages[i] for i in top_k_indices]
 
@@ -194,20 +193,19 @@ class HippoRAGRetriever:
 class HippoRAGAlgorithm:
     def __init__(self, embedding_function):
         self.hippo_rag = HippoRAG(embedding_function)
-        self.indexer = HippoRAGIndexer(self.hippo_rag)
-        self.retriever = HippoRAGRetriever(self.hippo_rag)
+        self.hippo_rag_indexer = HippoRAGIndexer(self.hippo_rag)
+        self.hippo_rag_retriever = HippoRAGRetriever(self.hippo_rag)
 
     def __call__(self, query, k):
-        query_nodes = self.retriever.get_query_nodes(query)
-        ranked_nodes = self.retriever.personalized_pagerank(query_nodes).get()
-        return self.retriever.retrieve(ranked_nodes, k)
-
+        query_nodes = self.hippo_rag_retriever.get_query_nodes(query)
+        ranked_nodes = self.hippo_rag_retriever.personalized_pagerank(query_nodes).get()
+        return self.hippo_rag_retriever.retrieve(ranked_nodes, k)
 
     def index(self, passages):
-        self.indexer.add_passages(passages)
-        self.indexer.update_entities().get()
-        self.indexer.compute_p_matrix().get()
-        self.indexer.add_synonymy_edges().get()
+        self.hippo_rag_indexer.add_passages(passages)
+        self.hippo_rag_indexer.update_entities().get()
+        self.hippo_rag_indexer.compute_p_matrix().get()
+        self.hippo_rag_indexer.add_synonymy_edges()
 
     def get_kg(self):
         return self.hippo_rag.kg

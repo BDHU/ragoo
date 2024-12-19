@@ -2,12 +2,14 @@ import sys
 import os
 import chromadb.utils.embedding_functions as embedding_functions
 
-sys.path.append(os.environ['WORKSPACE_DIR'])
+sys.path.append(os.environ["WORKSPACE_DIR"])
 
 from ragoo import ChromaRetriever
 from algorithms.ircot import ircot
 
-google_ef = embedding_functions.GoogleGenerativeAiEmbeddingFunction(api_key=os.environ['GOOGLE_KEY'])
+google_ef = embedding_functions.GoogleGenerativeAiEmbeddingFunction(
+    api_key=os.environ["GOOGLE_KEY"]
+)
 
 retriever = ChromaRetriever(embedding_function=google_ef)
 passages = [
@@ -19,6 +21,8 @@ data_ids = [f"doc_{i}" for i in range(len(passages))]
 retriever.collection.add(documents=passages, ids=data_ids)
 
 
-result, final_passages = ircot("In what country was Lost Gravity manufactured?", retriever, top_k=2, max_steps=5)
+result, final_passages = ircot(
+    "In what country was Lost Gravity manufactured?", retriever, top_k=2, max_steps=5
+)
 print("========================")
 print(result)
