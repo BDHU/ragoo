@@ -16,7 +16,11 @@ google_ef = embedding_functions.GoogleGenerativeAiEmbeddingFunction(
 passages = [
     "Professor Thomas at Stanford University is a neuroscientist studying Alzheimer's disease.",
     "Alzheimer's disease is a neurodegenerative condition affecting millions worldwide.",
-    "The World Cup is a global soccer competition that takes place every four years.",
+    "The World Cup is a global soccer competition held every four years.",
+    "The 2026 World Cup will be hosted by the United States, Canada, and Mexico.",
+    "Stanford University is located in California.",
+    "California is a state in the United States known for its notable stadiums, such as Los Angeles Stadium.",
+    "Los Angeles Stadium will host the FIFA World Cup 2026 fixtures, including five group-stage matches, two Round of 32 ties, and a quarter-final.",
 ]
 
 retriever = ChromaRetriever(
@@ -28,10 +32,18 @@ retriever.collection.add(documents=passages, ids=data_ids)
 hrag = HippoRAGAlgorithm(embedding_function=google_ef, retriever=retriever)
 hrag.index()
 query = "Which Stanford professor studies the neuroscience of Alzheimer's?"
-passages = hrag(query=query, k=2)
+passages = hrag(query=query, k=3)
 google_gen = GoogleGenerator(API_KEY=os.environ["GOOGLE_KEY"])
-prompt = f'Using the following information: "{passages}", please answer the question: {query}'
-result = google_gen(prompt)
-print("========================")
-print(result)
+
+for query in [
+    "Which Stanford professor studies the neuroscience of Alzheimer's?",
+    "When will a global soccer competition be partly played (a few matches) at a stadium in California?",
+]:
+    passages = hrag(query=query, k=4)
+    prompt = f'Using the following information: "{passages}", please answer the question: {query}'
+    result = google_gen(prompt)
+    print("========================")
+    print("Prompt:", prompt)
+    print("Answer:", result)
+
 hrag.show_graph()

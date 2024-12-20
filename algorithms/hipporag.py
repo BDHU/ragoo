@@ -110,6 +110,7 @@ class HippoRAGIndexer:
         self.hippo_rag.p_matrix = np.zeros(
             (len(self.hippo_rag.kg.nodes), len(self.hippo_rag.passages))
         )
+        # Meant for ASCII characters.
         for i, passage in enumerate(self.hippo_rag.passages):
             passage = passage.lower()
             for node in self.hippo_rag.kg.nodes:
@@ -162,6 +163,7 @@ class HippoRAGRetriever:
             )
             for node in self.hippo_rag.kg.nodes
         }
+
         personalization = {
             node: node_specificity[node] if node in query_nodes else 0
             for node in self.hippo_rag.kg.nodes
