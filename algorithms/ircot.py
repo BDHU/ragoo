@@ -3,8 +3,6 @@ import os
 
 sys.path.append(os.environ["WORKSPACE_DIR"])
 
-import ragoo
-
 from ragoo import GoogleGenerator
 
 ircot_reason_instruction = (
@@ -55,7 +53,7 @@ def ircot(query: str, retriever, top_k: int, max_steps: int):
             f"{retrieved_passages}\nQuestion: {query}\nThought: {' '.join(responses)}"
         )
 
-        response = google_gen(prompt).get()
+        response = google_gen(prompt).get().split(".")[0]
         responses.append(response)
 
         if "So the answer is:" in response:
