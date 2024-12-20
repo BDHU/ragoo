@@ -22,7 +22,7 @@ retriever.collection.add(documents=passages, ids=data_ids)
 
 
 result, final_passages = ircot(
-    "In what country was Lost Gravity manufactured?", retriever, top_k=2, max_steps=5
+    "In what country was Lost Gravity manufactured?", retriever, top_k=1, max_steps=5
 )
 print("========================")
 print(result)
