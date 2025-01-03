@@ -16,8 +16,8 @@ from urllib.request import urlopen
 import chromadb.utils.embedding_functions as embedding_functions
 
 ## This is to add ragoo into the PATH variable to ensure proper package importing
-worksapce_dir = [YOUR REPO DIRECTORY]
-sys.path.append(worksapce_dir)
+workspace_dir = [YOUR REPO DIRECTORY]
+sys.path.append(workspace_dir)
 
 import ragoo
 

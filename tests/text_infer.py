@@ -1,6 +1,6 @@
 import sys
-worksapce_dir = '/home/edwardhu/workspace/ragoo'
-sys.path.append(worksapce_dir)
+
+sys.path.append(os.environ['WORKSPACE_DIR'])
 
 import ragoo
 from ragoo import GenericNode

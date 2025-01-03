@@ -6,7 +6,7 @@
 
 #### Prerequisites
 
-If you are installing from source, you wil need:
+If you are installing from source, you will need:
 
 - Python 3.9 or later
 
