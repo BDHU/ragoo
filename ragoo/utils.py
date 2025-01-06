@@ -1,3 +1,5 @@
+from functools import wraps
+
 from ragoo.core.graph import Node, GenericNode
 from ragoo.core.ops import callModule
 
@@ -17,6 +19,7 @@ def get_nodes(*args, **kwargs):
     return nodes
 
 def make(func):
+    @wraps(func)
     def wrapper(*args, **kwargs):
         return callModule()(func, *args, **kwargs)
     return wrapper
