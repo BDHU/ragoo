@@ -1,0 +1,13 @@
+syntax = "proto3";
+
+service SchedulerServer {
+    rpc RecvRequest (Request) returns (Response);
+}
+
+message Request {
+    string data = 1;
+}
+
+message Response {
+    string message = 1;
+}
