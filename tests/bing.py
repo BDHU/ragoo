@@ -4,8 +4,7 @@ from urllib.request import urlopen
 
 import chromadb.utils.embedding_functions as embedding_functions
 
-worksapce_dir = '/home/edwardhu/workspace/ragoo'
-sys.path.append(worksapce_dir)
+sys.path.append(os.environ['WORKSPACE_DIR'])
 
 import ragoo
 

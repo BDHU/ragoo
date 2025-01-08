@@ -1,4 +1,5 @@
 from typing import Optional, List, Any, Tuple, Callable, Dict
+import warnings
 
 LAZY_MODE = True
 NODE_COUNTER = 0
@@ -72,6 +73,9 @@ class Node:
             *[i.get() if isinstance(i, Node) else i for i in self.inputs],
             **{k: v.get() if isinstance(v, Node) else v for k, v in self.kw_inputs.items()},
         )
+        if isinstance(self.cached_data, Node):
+            warnings.warn("Nested graph op {} detected!".format(self.cached_data.op))
+            self.cached_data = self.cached_data.get()
         return self.cached_data
     
     def is_leaf(self):
@@ -118,7 +122,7 @@ class Node:
 class GenericNode(Node):
     """General-purpose class.
         
-        opration defined by custom op
+        operation defined by custom op
     """
     
     def __init__(
@@ -217,6 +221,9 @@ class CallNode(Node):
             *[i.get() if isinstance(i, Node) else i for i in self.inputs],
             **{k: v.get() if isinstance(v, Node) else v for k, v in self.kw_inputs.items()},
         )
+        if isinstance(self.cached_data, Node):
+            warnings.warn("Nested graph op {} detected!".format(self.cached_data.op))
+            self.cached_data = self.cached_data.get()
         return self.cached_data
     
     @staticmethod
