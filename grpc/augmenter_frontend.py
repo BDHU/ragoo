@@ -12,8 +12,8 @@ class AugmenterFront(augmenter_pb2_grpc.AugmenterServicer):
         self.request_queue = Queue()
 
     def RecvRequest(self, request: str, context):
-        print("Received request with payload:", request.request_payload)
-        self.request_queue.put(request.request_payload)
+        print("Received request with payload:", request.payload)
+        self.request_queue.put(request.payload)
         return Empty()
 
     def return_request(self):
