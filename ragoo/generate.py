@@ -1,5 +1,9 @@
 from typing import Any
 
+import torch
+
+from transformers import AutoModelForCausalLM
+
 import ragoo
 
 class Generator:
@@ -50,3 +54,32 @@ class GoogleGenerator(Generator):
         model = self.model
         response = model.generate_content(prompt)
         return response.text
+
+class HFGenerator(Generator):
+    def __init__(
+        self,
+        tokenizer=None,
+        model=None,
+    ) -> None:
+        self.model_name = model.config._name_or_path
+        if self.model_name is None:
+            raise ValueError("Either model or model_name must be provided")
+        self.tokenizer = tokenizer
+        model.eval()
+        super().__init__(model=model)
+
+    @ragoo.make
+    def generate(
+        self,
+        *args,
+        **kwargs,
+    ):
+        model = self.model
+        response = model.generate(*args, **kwargs)
+        return response
+
+    def __call__(self, *args, **kwargs):
+        return self.generate(*args, **kwargs)
+    
+    def device(self):
+        return self.model.device

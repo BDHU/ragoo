@@ -3,3 +3,6 @@ beautifulsoup4
 chromadb
 setuptools
 google-generativeai
+semantic-text-splitter
+faiss-cpu
+accelerate

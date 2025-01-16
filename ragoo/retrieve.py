@@ -58,6 +58,15 @@ class ChromaRetriever(Retriever):
         else:
             self.collection = self.client.get_or_create_collection(collection_name, metadata=metadata)
 
+    def cleanup(
+        self,
+    ):
+        """
+        Delete the collection and reset the client.
+        """
+        self.client.reset()
+        del self.collection
+
     def add(
         self,
         data: List[Any],
