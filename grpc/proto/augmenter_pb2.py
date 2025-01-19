@@ -18,11 +18,8 @@ _runtime_version.ValidateProtobufRuntimeVersion(
 _sym_db = _symbol_database.Default()
 
 
-from google.protobuf import empty_pb2 as google_dot_protobuf_dot_empty__pb2
-
-
 DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(
-    b'\n\x0f\x61ugmenter.proto\x12\taugmenter\x1a\x1bgoogle/protobuf/empty.proto"\x1a\n\x07Request\x12\x0f\n\x07payload\x18\x01 \x01(\t2H\n\tAugmenter\x12;\n\x0bRecvRequest\x12\x12.augmenter.Request\x1a\x16.google.protobuf.Empty"\x00\x62\x06proto3'
+    b'\n\x0f\x61ugmenter.proto\x12\taugmenter"\x1a\n\x07Request\x12\x0f\n\x07payload\x18\x01 \x01(\t"2\n\x0eStatusResponse\x12\x0f\n\x07success\x18\x01 \x01(\x08\x12\x0f\n\x07message\x18\x02 \x01(\t2K\n\tAugmenter\x12>\n\x0bRecvRequest\x12\x12.augmenter.Request\x1a\x19.augmenter.StatusResponse"\x00\x62\x06proto3'
 )
 
 _globals = globals()
@@ -30,8 +27,10 @@ _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
 _builder.BuildTopDescriptorsAndMessages(DESCRIPTOR, "augmenter_pb2", _globals)
 if not _descriptor._USE_C_DESCRIPTORS:
     DESCRIPTOR._loaded_options = None
-    _globals["_REQUEST"]._serialized_start = 59
-    _globals["_REQUEST"]._serialized_end = 85
-    _globals["_AUGMENTER"]._serialized_start = 87
-    _globals["_AUGMENTER"]._serialized_end = 159
+    _globals["_REQUEST"]._serialized_start = 30
+    _globals["_REQUEST"]._serialized_end = 56
+    _globals["_STATUSRESPONSE"]._serialized_start = 58
+    _globals["_STATUSRESPONSE"]._serialized_end = 108
+    _globals["_AUGMENTER"]._serialized_start = 110
+    _globals["_AUGMENTER"]._serialized_end = 185
 # @@protoc_insertion_point(module_scope)

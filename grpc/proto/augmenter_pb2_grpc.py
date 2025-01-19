@@ -4,7 +4,6 @@ import grpc
 import warnings
 
 from . import augmenter_pb2 as augmenter__pb2
-from google.protobuf import empty_pb2 as google_dot_protobuf_dot_empty__pb2
 
 GRPC_GENERATED_VERSION = "1.69.0"
 GRPC_VERSION = grpc.__version__
@@ -41,7 +40,7 @@ class AugmenterStub(object):
         self.RecvRequest = channel.unary_unary(
             "/augmenter.Augmenter/RecvRequest",
             request_serializer=augmenter__pb2.Request.SerializeToString,
-            response_deserializer=google_dot_protobuf_dot_empty__pb2.Empty.FromString,
+            response_deserializer=augmenter__pb2.StatusResponse.FromString,
             _registered_method=True,
         )
 
@@ -61,7 +60,7 @@ def add_AugmenterServicer_to_server(servicer, server):
         "RecvRequest": grpc.unary_unary_rpc_method_handler(
             servicer.RecvRequest,
             request_deserializer=augmenter__pb2.Request.FromString,
-            response_serializer=google_dot_protobuf_dot_empty__pb2.Empty.SerializeToString,
+            response_serializer=augmenter__pb2.StatusResponse.SerializeToString,
         ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -93,7 +92,7 @@ class Augmenter(object):
             target,
             "/augmenter.Augmenter/RecvRequest",
             augmenter__pb2.Request.SerializeToString,
-            google_dot_protobuf_dot_empty__pb2.Empty.FromString,
+            augmenter__pb2.StatusResponse.FromString,
             options,
             channel_credentials,
             insecure,

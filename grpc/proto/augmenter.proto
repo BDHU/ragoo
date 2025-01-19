@@ -1,13 +1,16 @@
 syntax = "proto3";
 
-import "google/protobuf/empty.proto";
-
 package augmenter;
 
 service Augmenter {
-    rpc RecvRequest(Request) returns (google.protobuf.Empty) {}
+    rpc RecvRequest(Request) returns (StatusResponse) {}
 }
 
 message Request {
     string payload = 1;
+}
+
+message StatusResponse {
+    bool success = 1;
+    string message = 2;
 }
