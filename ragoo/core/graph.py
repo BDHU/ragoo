@@ -266,3 +266,40 @@ class CallNode(Node):
     
     def detach(self):
         return CallNode.make_const(self.call, self.get())
+
+def show_graph(output_node: Node):
+    """
+    Show the graph from the output node.
+    """
+    # Traverse graph in reverse topological order given the output_node
+    graph = get_graph(output_node)
+    for g in graph:
+        print("graph representation: ", g.__dict__)
+
+def get_graph(output_node: Node) -> List[Node]:
+    """
+    Get the graph from the output node.
+    """
+    # Traverse graph in reverse topological order given the output_node
+    reverse_topo_order = find_topo_sort([output_node])
+    return reverse_topo_order
+    
+def find_topo_sort(node_list: List[Node]) -> List[Node]:
+    """
+    Given a list of nodes, return a topological sort list of nodes.
+    """
+    visited = set()
+    topo_order: List[Node] = []
+    
+    def dfs(node):
+        if node in visited:
+            return
+        visited.add(node)
+        for input in node.parents():
+            dfs(input)
+        topo_order.append(node)
+    
+    for node in node_list:
+        dfs(node)
+    
+    return topo_order
