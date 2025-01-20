@@ -5,3 +5,6 @@ setuptools
 google-generativeai
 networkx
 grpcio-tools
+semantic-text-splitter
+faiss-cpu
+accelerate

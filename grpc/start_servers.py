@@ -2,13 +2,14 @@ import subprocess
 import time
 import sys
 
+server_port = "50051"
 
 def start_servers(num_retrievers, num_augmenters, num_generators, scheduler_address):
     processes = []
     # TO-DO: Start retrievers, generators
 
     # Start scheduler
-    processes.append(subprocess.Popen(["python", "-m", "scheduler", "50051"]))
+    processes.append(subprocess.Popen(["python", "-m", "scheduler", server_port]))
 
     # Start augmenters
     for _ in range(num_augmenters):
@@ -26,7 +27,7 @@ def stop_servers(processes):
 
 
 if __name__ == "__main__":
-    scheduler_address = "localhost:50051"
+    scheduler_address = f"localhost:{server_port}"
     num_retrievers, num_augmenters, num_generators = map(int, sys.argv[1:4])
 
     print("Starting servers...")
