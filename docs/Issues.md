@@ -4,7 +4,7 @@ This doc collects issue and potential TODOs for RAGOO.
 
 ## Nested operators
 
-Currently, we support nested operators. A nested operator looks like the following:
+Currently, we support limited nested operators. A nested operator looks like the following:
 
 ```python
 import sys, os, time
@@ -33,7 +33,7 @@ print('show graph')
 ragoo.graph(s_3)
 ```
 
-The output will only display nodes `step_3` and `step_1`, excluding `step_2`. This occurs because each `ragoo.make` function only considers its function arguments as inputs, ignoring the function body. Consequently, encapsulating one `ragoo.make` function within another prevents the inner function from being incorporated into the computational graph.
+The output will only display nodes `step_3` and `step_1`, excluding `step_2`. This occurs because each `ragoo.make` function only considers its function arguments as inputs, ignoring the function body. Consequently, encapsulating one `ragoo.make` function within another prevents the inner function from being incorporated into the computational graph. Note we do support nested operations, but graph capture will be limited.
 
 ## Graph Break
 
