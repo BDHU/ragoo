@@ -1,0 +1,81 @@
+# Issues
+
+This doc collects issue and potential TODOs for RAGOO.
+
+## Nested operators
+
+Currently, we support nested operators. A nested operator looks like the following:
+
+```python
+import sys, os, time
+
+sys.path.append(os.environ['WORKSPACE_DIR'])
+
+import ragoo
+
+@ragoo.make
+def step_1():
+    print("step 1 print")
+    return 'step 1 finished'
+
+@ragoo.make
+def step_2(s_1):
+    print("Sleeping for 2 seconds...")
+    return f"{s_1} -> step 2"
+
+@ragoo.make
+def step_3(s_1):
+    s_1 = step_1()
+    s_2 = step_2(s_1)
+    return s_2
+
+print('show graph')
+ragoo.graph(s_3)
+```
+
+The output will only display nodes `step_3` and `step_1`, excluding `step_2`. This occurs because each `ragoo.make` function only considers its function arguments as inputs, ignoring the function body. Consequently, encapsulating one `ragoo.make` function within another prevents the inner function from being incorporated into the computational graph.
+
+## Graph Break
+
+Currently, we can't handle graph breaks in our code. A graph break means performing *out-of-graph* operation on *in-graph* node.
+The following example shows the example:
+
+```python
+import sys, os, time
+
+sys.path.append(os.environ['WORKSPACE_DIR'])
+
+import ragoo
+
+@ragoo.make
+def step_1():
+    print("step 1 print")
+    return 'step 1 finished'
+
+@ragoo.make
+def step_2(s_1):
+    print("Sleeping for 2 seconds...")
+    return f"{s_1} -> step 2"
+
+s_1 = step_1().get()
+if "2" in s_1:
+    s_2_input = "x" + s_1
+else:
+    s_2_input = "y" + s_1
+s_2 = step_2(s_1)
+
+print('show graph')
+ragoo.graph(s_2)
+```
+
+In this example, the input to `step_2` depends on the output of `step_1`. To evaluate `step_1`'s output, it must be materialized to calculate `s_2_input`. However, since calculating `s_2_input` is an out-of-graph operation, the result is a `string` rather than a `Node`. Therefore, `step_2` cannot infer that `step_2_input` is derived from `s_1`, leading `ragoo.graph(s_2)` to display only a single node in the computational graph, which is `step_2`, excluding `step_1`.
+
+One potential solution is to make `string` an in-graph data type, which would require implementing a data type that replicates all the functions of `str`. However, this would likely make the computational graph larger and more complex, as all text operations would be captured.
+
+For now, a quick fix would be to implement all RAG functions as `ragoo.make` functions and avoid graph-breaking operations as much as possible.
+
+We may also use more complex graph capturing mechanisms to circumvent this issue.
+
+## Dynamic Computational Graph
+
+Currently, the graph capturing is executed eagerly, which means the structure of the computational graph depends on the execution flow. Therefore, if an application's workflow is input-dependent, the computational graph will vary accordingly, resulting in a non-fixed computational graph.

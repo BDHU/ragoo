@@ -15,17 +15,13 @@ def step_2(s_1):
     return f"{s_1} -> step 2"
 
 @ragoo.make
-def step_3():
+def step_3(s_1):
     s_1 = step_1()
     s_2 = step_2(s_1)
     return s_2
 
-s_3 = step_3()
+s_3 = step_3(step_1())
 print(type(s_3))
 
-print(s_3)
-print(type(s_3))
-
-s_3 = s_3.get()
-print(s_3)
-print(type(s_3))
+print('show graph')
+ragoo.graph(s_3)
