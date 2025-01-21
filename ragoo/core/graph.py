@@ -93,6 +93,9 @@ class Node:
                 parent_nodes.append(i)
         return parent_nodes
     
+    def info(self):
+        return self.__dict__
+    
     @classmethod
     def make_const(cls, data, *, lazy_mode=LAZY_MODE) -> "Node":
         node = cls.__new__(cls)
@@ -274,7 +277,8 @@ def show_graph(output_node: Node):
     # Traverse graph in reverse topological order given the output_node
     graph = get_graph(output_node)
     for g in graph:
-        print("graph representation: ", g.__dict__)
+        # TODO: might need to change what attributes to show fo a node
+        print("graph representation: ", g.info())
 
 def get_graph(output_node: Node) -> List[Node]:
     """
