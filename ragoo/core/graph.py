@@ -294,7 +294,7 @@ class CallNode(Node):
     def detach(self):
         return CallNode.make_const(self.call, self.get())
 
-def show_graph(output_node: Node):
+def graph(output_node: Node):
     """
     Show the graph from the output node.
     """

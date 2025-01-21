@@ -28,4 +28,4 @@ result, final_passages = ircot(
 print("========================")
 print(result)
 
-ragoo.show_graph(result[-1])
+ragoo.graph(result[-1])

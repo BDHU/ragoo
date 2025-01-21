@@ -12,6 +12,6 @@ __all__ = [
     "BingRetriever",
     "GoogleGenerator",
     "HFGenerator",
-    "show_graph",
+    "graph",
     "get_graph",
 ]

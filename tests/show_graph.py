@@ -20,6 +20,6 @@ s_1 = step_1()
 s_2 = step_2(s_1)
 s_3 = step_3(s_1, s_2)
 
-ragoo.show_graph(s_3)
+ragoo.graph(s_3)
 
 print(s_3)
