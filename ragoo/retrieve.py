@@ -73,9 +73,10 @@ class ChromaRetriever(Retriever):
         ids=None,
     ):
         if ids is None:
-            data_ids = list(map(lambda tup: f"id{tup[0]}", enumerate(data)))
-        self.collection.add(documents=data, ids=data_ids)
+            ids = list(map(lambda tup: f"id{tup[0]}", enumerate(data)))
+        self.collection.add(documents=data, ids=ids)
         
+    # TODO: this function takes list as input, making it hard to detect Node parents
     @ragoo.make
     def query(
         self,

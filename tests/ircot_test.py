@@ -4,6 +4,7 @@ import chromadb.utils.embedding_functions as embedding_functions
 
 sys.path.append(os.environ["WORKSPACE_DIR"])
 
+import ragoo
 from ragoo import ChromaRetriever
 from algorithms.ircot import ircot
 
@@ -18,7 +19,7 @@ passages = [
     "Sushi is a Japanese dish of prepared vinegared rice.",
 ]
 data_ids = [f"doc_{i}" for i in range(len(passages))]
-retriever.collection.add(documents=passages, ids=data_ids)
+retriever.add(data=passages, ids=data_ids)
 
 
 result, final_passages = ircot(
@@ -26,3 +27,5 @@ result, final_passages = ircot(
 )
 print("========================")
 print(result)
+
+ragoo.show_graph(result[-1])

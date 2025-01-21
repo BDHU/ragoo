@@ -1,5 +1,6 @@
 from typing import Optional, List, Any, Tuple, Callable, Dict
 import warnings
+import pprint
 
 LAZY_MODE = True
 NODE_COUNTER = 0
@@ -51,6 +52,7 @@ class Node:
         global NODE_COUNTER
         NODE_COUNTER += 1
 
+        self.node_id = NODE_COUNTER
         self.op = op
         self.inputs = inputs
         self.kw_inputs = kw_inputs
@@ -94,7 +96,16 @@ class Node:
         return parent_nodes
     
     def info(self):
-        return self.__dict__
+        parent_nodes_id = [i.node_id for i in self.parents()]
+        node_info = {
+            "id": self.node_id,
+            "parents": parent_nodes_id,
+            "inputs": self.inputs,
+            "kw_inputs": self.kw_inputs,
+            "num_outputs": self.num_outputs,
+            "cached_data": self.cached_data,
+        }
+        return node_info
     
     @classmethod
     def make_const(cls, data, *, lazy_mode=LAZY_MODE) -> "Node":
@@ -214,6 +225,19 @@ class CallNode(Node):
             lazy_mode=lazy_mode,
             **kwargs,
         )
+        
+    def info(self):
+        parent_nodes_id = [i.node_id for i in self.parents()]
+        node_info = {
+            "id": self.node_id,
+            "parents": parent_nodes_id,
+            "call": self.call.__name__,
+            "inputs": self.inputs,
+            "kw_inputs": self.kw_inputs,
+            "num_outputs": self.num_outputs,
+            "cached_data": self.cached_data,
+        }
+        return node_info
     
     def get(self):
         """Perform the task to materialize the cache."""
@@ -278,7 +302,7 @@ def show_graph(output_node: Node):
     graph = get_graph(output_node)
     for g in graph:
         # TODO: might need to change what attributes to show fo a node
-        print("graph representation: ", g.info())
+        pprint.pprint(g.info())
 
 def get_graph(output_node: Node) -> List[Node]:
     """
