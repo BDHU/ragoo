@@ -4,7 +4,7 @@ from ragoo.core.graph import Node, GenericNode
 from ragoo.core.ops import callModule
 
 def make_input(*args):
-    """Turn inputs into a single list so materializa() can work properly"""
+    """Turn inputs into a single list so materialize() can work properly"""
     return [GenericNode(arg) if not isinstance(arg, Node) else arg for arg in args]
 
 def get_nodes(*args, **kwargs):

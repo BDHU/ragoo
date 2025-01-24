@@ -62,7 +62,7 @@ if "2" in s_1:
     s_2_input = "x" + s_1
 else:
     s_2_input = "y" + s_1
-s_2 = step_2(s_1)
+s_2 = step_2(s_2_input)
 
 print('show graph')
 ragoo.graph(s_2)
