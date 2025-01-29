@@ -7,7 +7,6 @@ from concurrent import futures
 from google.protobuf.empty_pb2 import Empty
 from proto import node_pb2_grpc, scheduler_pb2_grpc, scheduler_pb2
 
-
 class NodeFront(node_pb2_grpc.NodeServicer):
     def __init__(self):
         super().__init__()
@@ -33,6 +32,7 @@ class Node:
     def __init__(self, scheduler_address: str):
         self.server, self.node_frontend, self.server_address = launch_server()
         self.scheduler_address = scheduler_address
+
 
     def register_server(self):
         with grpc.insecure_channel(self.scheduler_address) as channel:

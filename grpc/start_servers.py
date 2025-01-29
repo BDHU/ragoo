@@ -1,46 +1,39 @@
 import subprocess
+import json
 import time
 import sys
 
-server_port = "50051"
-
-def start_servers(num_retrievers, num_augmenters, num_generators, scheduler_address):
-    processes = []
-    # TO-DO: Start retrievers, generators
-
-    # Start scheduler
-    processes.append(subprocess.Popen(["python", "-m", "scheduler", server_port]))
-
-    # Start augmenters
-    for _ in range(num_augmenters):
-        process = subprocess.Popen(["python", "-m", "augmenter", scheduler_address])
-        processes.append(process)
-
-    return processes
+processes = []
 
 
-def stop_servers(processes):
+def start_process(module, *args):
+    process = subprocess.Popen(["python", "-m", module, *args])
+    processes.append(process)
+    return process
+
+
+def stop_processes():
     for process in processes:
         process.terminate()
         process.wait()
-        print("Server stopped")
+    print("Servers stopped.")
 
 
 if __name__ == "__main__":
-    scheduler_address = f"localhost:{server_port}"
-    num_retrievers, num_augmenters, num_generators = map(int, sys.argv[1:4])
+    server_port = "50051"
+    print("Starting scheduler...")
+    start_process("scheduler", server_port)
 
     print("Starting servers...")
-    processes = start_servers(
-        num_retrievers, num_augmenters, num_generators, scheduler_address
-    )
+    scheduler_address = f"localhost:{server_port}"
+    # start_process("node", scheduler_address)
+    # Add kwrgs to *args by json dumping, and adding string to args
 
     try:
-        print("Servers started. Running...")
+        print("Servers running...")
         while True:
             time.sleep(1)
     except KeyboardInterrupt:
         print("Stopping servers...")
-        stop_servers(processes)
-        print("Servers stopped.")
+        stop_processes()
         sys.exit(0)
