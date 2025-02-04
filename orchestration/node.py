@@ -1,4 +1,4 @@
-import json
+import dill
 import grpc
 import sys
 import os
@@ -21,7 +21,7 @@ class NodeFront(node_pb2_grpc.NodeServicer):
 
     def RecvRequest(self, request, context):
         try:
-            payload = json.loads(request.payload)
+            payload = dill.loads(request.payload)
             if "id" in payload and payload["id"]:
                 self.request_queue.put(payload)
         except Exception as e:
@@ -36,15 +36,18 @@ class NodeFront(node_pb2_grpc.NodeServicer):
 
 
 class Node:
-    def __init__(self, scheduler_address: str, params: str):
+    def __init__(self, scheduler_address: str):
         self.server, self.node_frontend, self.server_address = launch_server()
         self.scheduler_address = scheduler_address
 
-        parameters = json.loads(params)
+        parameters = dill.loads(sys.stdin.buffer.read())
         module = importlib.import_module(parameters["calling_class_import_module"])
         RAGComponent = getattr(module, parameters["calling_class"])
-        init_params = parameters["calling_class_init_params"]
-        self.rag_component = RAGComponent(**init_params)
+        self.rag_component = RAGComponent(
+            *parameters["calling_class_init_params"].pop("args", ()),
+            **parameters["calling_class_init_params"].pop("kwargs", {}),
+            **parameters["calling_class_init_params"],
+        )
         self.register_server()
 
     def register_server(self):
@@ -87,7 +90,6 @@ def start_server(node_server):
 
 if __name__ == "__main__":
     scheduler_address = sys.argv[1]
-    params = sys.argv[2]
-    print("Params", params)
-    node = Node(scheduler_address, params)
+    # params = sys.argv[2]
+    node = Node(scheduler_address)
     node.run_node()

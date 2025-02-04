@@ -2,17 +2,23 @@ import subprocess
 import time
 import sys
 import os
-import json
+import dill
 
 processes = []
 
 
-def start_process(script_name, *args):
-    """Starts a subprocess and optionally sends jsond data via stdin."""
+def start_process(script_name, *args, stdin_data=None):
+    """Starts a subprocess and optionally sends dilld data via stdin."""
     workspace_dir = os.environ.get("WORKSPACE_DIR", os.getcwd())
     script_path = os.path.join(workspace_dir, "orchestration", f"{script_name}.py")
 
-    process = subprocess.Popen(["python", script_path, *args])
+    process = subprocess.Popen(
+        ["python", script_path, *args], stdin=subprocess.PIPE if stdin_data else None
+    )
+
+    if stdin_data:
+        process.stdin.write(stdin_data)
+        process.stdin.close()
 
     processes.append(process)
     return process
@@ -34,7 +40,7 @@ def start_servers(rag_calling: list, server_port="50051"):
 
     for r in rag_calling:
         try:
-            start_process("node", scheduler_address, json.dumps(r))
+            start_process("node", scheduler_address, stdin_data=dill.dumps(r))
         except Exception as e:
             print("Failed to start node server:", e)
 
