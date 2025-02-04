@@ -79,3 +79,8 @@ We may also use more complex graph capturing mechanisms to circumvent this issue
 ## Dynamic Computational Graph
 
 Currently, the graph capturing is executed eagerly, which means the structure of the computational graph depends on the execution flow. Therefore, if an application's workflow is input-dependent, the computational graph will vary accordingly, resulting in a non-fixed computational graph.
+
+
+## Seperate decorators for function and bound method
+
+Currently, we need two different decorators for `function` and `bound method`. This is due to that decorating class methods before the class object is initialized will result in the method being labeled as `function`. This makes it hard when we reverse the computational graph and want to derive what RAG component a node belongs to. Therefore, for `function`, we will use `ragoo.add`, and for `bound method`, we will use `ragoo.make` for now.
