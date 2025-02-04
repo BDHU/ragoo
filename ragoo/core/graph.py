@@ -5,6 +5,9 @@ import pprint
 LAZY_MODE = True
 NODE_COUNTER = 0
 
+def is_bound_method(func):
+    return hasattr(func, "__self__") and func.__self__ is not None
+
 class Op:
     """Operator definition."""
     
@@ -226,17 +229,17 @@ class CallNode(Node):
             **kwargs,
         )
         
-    def info(self):
+    def info(self, lazy_mode=LAZY_MODE):
         parent_nodes_id = [i.node_id for i in self.parents()]
         node_info = {
             "id": self.node_id,
             "parents": parent_nodes_id,
-            "call": self.call.__name__,
             "inputs": self.inputs,
             "kw_inputs": self.kw_inputs,
             "num_outputs": self.num_outputs,
             "cached_data": self.cached_data,
-        }
+            "func_name": self.call.__name__,
+        }        
         return node_info
     
     def get(self):
@@ -253,15 +256,38 @@ class CallNode(Node):
             self.cached_data = self.cached_data.get()
         return self.cached_data
     
+    def _call_meta(self, call: Callable[..., Any]):
+        """
+        Get the meta information of the call, so we can retrive
+        what class invokes the call.
+        """
+        if is_bound_method(call):
+            calling_class = call.__self__.__class__.__name__
+            calling_obj = call.__self__
+            call_obj_id = id(call.__self__)
+        else:
+            calling_class = None
+            calling_obj = None
+            call_obj_id = None
+        meta = {
+            "func": call,
+            "func_name": call.__name__,
+            "calling_class": calling_class,
+            "calling_obj": calling_obj,
+            "calling_obj_id": call_obj_id,
+        }
+        self.call_meta = meta
+    
     @staticmethod
     def make_from_op(op: Op,
                      call: Callable[..., Any],
-                     inputs: List["Node"],
+                     inputs: List[Any],
                      kw_inputs: Dict[str, Any],
     ) -> "CallNode":
         node = CallNode.__new__(CallNode)
         node.call = call
         node._init(op, inputs, kw_inputs)
+        node._call_meta(call)
         if not node.lazy_mode:
             node.get()
         return node
@@ -280,6 +306,9 @@ class CallNode(Node):
             lazy_mode=lazy_mode,
         )
         return node
+    
+    def get_call_obj(self):
+        return self.call.__self__
     
     @property
     def data(self):
@@ -303,6 +332,33 @@ def graph(output_node: Node):
     for g in graph:
         # TODO: might need to change what attributes to show fo a node
         pprint.pprint(g.info())
+
+def get_calling_class_init_params(call: Callable[..., Any]) -> Dict[str, Any]:
+    """
+    Get the class name and initialization parameters of a class.
+    """
+    if is_bound_method(call):
+        calling_obj = call.__self__
+        init_params = calling_obj.get_init_params()
+    else:
+        init_params = None
+    return init_params
+
+def get_rag(output_node: Node):
+    """
+    Show the calling RAG components from the output node in their calling order.
+    Each RAG component will have their class name, as well its initialization params.
+    """
+    graph = get_graph(output_node)
+    rag = []
+    for g in graph:
+        if hasattr(g, "call_meta"):
+            meta = dict(g.call_meta)
+            meta["calling_class_init_params"] = get_calling_class_init_params(g.call_meta["func"])
+            meta["calling_class_file_path"] = g.call_meta["calling_obj"].get_class_path()
+            meta["calling_class_import_module"] = g.call_meta["calling_obj"].__module__
+            rag.append(meta)
+    return rag
 
 def get_graph(output_node: Node) -> List[Node]:
     """

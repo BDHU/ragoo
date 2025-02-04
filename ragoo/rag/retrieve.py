@@ -1,4 +1,5 @@
 from typing import List, Any
+import sys, os
 
 import requests
 from requests.exceptions import HTTPError
@@ -26,6 +27,19 @@ class Retriever:
         self,
     ):
         raise NotImplementedError("init method not implemented")
+    
+    def get_init_params(self):
+        """
+        Get the initial parameters, we should be able to create the same object based
+        on the parameters returned by this function.
+        """
+        raise NotImplementedError("get_init_params method not implemented")
+    
+    def get_class_path(self):
+        """
+        Get the abs file path for the object class
+        """
+        return os.path.abspath(sys.modules[self.__module__].__file__)
         
 class ChromaRetriever(Retriever):
     """
@@ -37,6 +51,11 @@ class ChromaRetriever(Retriever):
         *args,
         **kwargs
     ):
+        self.init_params = {
+            "backend": backend,
+            "args": args,
+            "kwargs": kwargs,
+        }
         if backend != "chroma":
             raise ValueError(f"ChromaRetriever only supports backend 'chroma'. Got {backend}")
         super().__init__(backend=backend, *args, **kwargs)
@@ -58,6 +77,9 @@ class ChromaRetriever(Retriever):
         else:
             self.collection = self.client.get_or_create_collection(collection_name, metadata=metadata)
 
+    def get_init_params(self):
+        return self.init_params
+
     def cleanup(
         self,
     ):
@@ -71,10 +93,16 @@ class ChromaRetriever(Retriever):
         self,
         data: List[Any],
         ids=None,
+        debug=False,
     ):
         if ids is None:
             ids = list(map(lambda tup: f"id{tup[0]}", enumerate(data)))
-        self.collection.add(documents=data, ids=ids)
+        if debug: self.collection.add(documents=data, ids=ids)
+        else:
+            import contextlib, os
+            with open(os.devnull, 'w') as devnull:
+                with contextlib.redirect_stdout(devnull):
+                    self.collection.add(documents=data, ids=ids) 
         
     # TODO: this function takes list as input, making it hard to detect Node parents
     @ragoo.make
@@ -151,6 +179,11 @@ class BingRetriever(Retriever):
         *args,
         **kwargs
     ):
+        self.init_params = {
+            "backend": backend,
+            "args": args,
+            "kwargs": kwargs,
+        }
         if backend != "bing":
             raise ValueError(f"BingRetriever only supports backend 'bing'. Got {backend}")
         super().__init__(backend=backend, *args, **kwargs)
@@ -164,6 +197,9 @@ class BingRetriever(Retriever):
     ):
         self.api_key = api_key
         self.search_url = search_url
+        
+    def get_init_params(self):
+        return self.init_params
         
     def __call__(self, *args, **kwargs):
         return self.search(*args, **kwargs)
