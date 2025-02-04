@@ -357,6 +357,7 @@ def get_rag(output_node: Node):
             meta["calling_class_init_params"] = get_calling_class_init_params(g.call_meta["func"])
             meta["calling_class_file_path"] = g.call_meta["calling_obj"].get_class_path()
             meta["calling_class_import_module"] = g.call_meta["calling_obj"].__module__
+            del meta["calling_obj"], meta["func"]
             rag.append(meta)
     return rag
 
