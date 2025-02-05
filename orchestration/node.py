@@ -6,13 +6,15 @@ import os
 from typing import Tuple
 from queue import Queue
 from concurrent import futures
-from google.protobuf.empty_pb2 import Empty
 from protos import node_pb2, node_pb2_grpc, scheduler_pb2_grpc, scheduler_pb2
 import importlib
+import inspect
 
 project_root = os.environ["WORKSPACE_DIR"]
 if project_root not in sys.path:
     sys.path.insert(0, project_root)
+
+from ragoo.core.graph import CallNode
 
 
 class NodeFront(node_pb2_grpc.NodeServicer):
@@ -23,8 +25,6 @@ class NodeFront(node_pb2_grpc.NodeServicer):
     def RecvRequest(self, request, context):
         try:
             self.request_queue.put(request.payload)
-            # if "id" in payload and payload["id"]:
-            #     self.request_queue.put(payload)
             return node_pb2.StatusResponse(success=True)
         except Exception as e:
             print("Error processing request:", e)
@@ -70,19 +70,23 @@ class Node:
                 request = json.loads(raw_request)
                 print("Received request", request)
                 module = importlib.import_module(request["func_module"])
-                print("Got module")
-                func = getattr(module, request["func_name"])
-                print("Got function")
-                response = func(
-                    self.rag_component,
-                    *request.get("args", ()),
-                    **request.get("kwargs", {}),
+                func = getattr(module, request["func_name"], None) or getattr(
+                    self.rag_component, request["func_name"], None
                 )
-                print("Sending response", response)
+
+                args = request.get("args", ())
+                kwargs = request.get("kwargs", {})
+
+                if inspect.ismethod(func):
+                    response = func(*args, **kwargs)
+                else:
+                    response = func(self.rag_component, *args, **kwargs)
+
+                if isinstance(response, CallNode):
+                    response = response.get()
                 self.send_response(response)
 
     def send_response(self, response):
-        print("Send response!")
         with grpc.insecure_channel(self.scheduler_address) as channel:
             stub = scheduler_pb2_grpc.SchedulerStub(channel)
             stub.RecvResponse(

@@ -23,12 +23,9 @@ class SchedulerFront(scheduler_pb2_grpc.SchedulerServicer):
     def RecvResponse(self, response, context):
         try:
             payload = json.loads(response.payload)
-            print("Received response", payload)
+            print("Received response ", payload)
+            self.response_queue.put(payload)
             return node_pb2.StatusResponse(success=True)
-
-            if "id" in payload and payload["id"]:
-                # self.response_queue.put(payload)
-                return node_pb2.StatusResponse(success=True)
         except Exception as e:
             print("Error processing request", e)
         return node_pb2.StatusResponse(success=False)

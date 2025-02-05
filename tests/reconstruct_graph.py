@@ -2,21 +2,32 @@ import sys, os
 import pprint
 import types
 
-sys.path.append(os.environ['WORKSPACE_DIR'])
+sys.path.append(os.environ["WORKSPACE_DIR"])
 
 import chromadb.utils.embedding_functions as embedding_functions
 
 import ragoo
 from ragoo import GoogleGenerator, ChromaRetriever, Augmenter
 
-# 1. init generator
+# 1. Initialize the generator
 google_gen = GoogleGenerator(
     API_KEY=os.environ["GOOGLE_KEY"],
 )
 google_ef = embedding_functions.GoogleGenerativeAiEmbeddingFunction(
     api_key=os.environ["GOOGLE_KEY"]
 )
+
+google_gen_2 = GoogleGenerator(
+    API_KEY=os.environ["GOOGLE_KEY"],
+)
+
+# 2. Initialize the retriever
 retriever = ChromaRetriever(embedding_function=google_ef)
+
+# 3. Initialize the augmenter
+augmenter = Augmenter()
+
+# 4. Add data to the retriever
 passages = [
     "The Lost Gravity was manufactured by Mack Rides.",
     "Mack Rides is a German company that manufactures roller coasters and other amusement rides.",
@@ -24,8 +35,6 @@ passages = [
 ]
 data_ids = [f"doc_{i}" for i in range(len(passages))]
 retriever.add(data=passages, ids=data_ids)
-
-augmenter = Augmenter()
 
 # # test generator and retriever info print
 # print("============ Generator info ============")
@@ -36,10 +45,12 @@ augmenter = Augmenter()
 
 # build graph
 query = "In what country was Lost Gravity manufactured?"
+
 # # query helper
 @ragoo.make
 def query_helper(self, query, n_results=1):
-    return self.query(query_texts=query, n_results=1).get()['documents'][0][0]
+    return self.query(query_texts=query, n_results=1).get()["documents"][0][0]
+
 retriever.query_helper = types.MethodType(query_helper, retriever)
 retrieved_results = retriever.query_helper(query=query, n_results=1)
 template = "Here is the retrieve context: {}."
@@ -51,5 +62,6 @@ rag_calling = ragoo.get_rag(result)
 for r in rag_calling:
     pprint.pprint(r)
 
-from orchestration import process_manager
-process_manager.start_servers(rag_calling)
+if __name__ == "__main__":
+    from orchestration import process_manager
+    process_manager.start_servers(rag_calling)
