@@ -1,4 +1,4 @@
-import os
+import os, inspect
 from typing import Optional, List, Any, Tuple, Callable, Dict
 import warnings
 import pprint
@@ -381,6 +381,7 @@ def get_rag(output_node: Node):
                 "calling_obj"
             ].get_class_path()
             meta["calling_class_import_module"] = g.call_meta["calling_obj"].__module__
+            meta["func_signature"] = get_func_annotations(meta["func"])
             del meta["func"], meta["calling_obj"]
             rag.append(meta)
     return rag
@@ -429,3 +430,21 @@ def get_module_name(call):
     module_name = module_path.replace(os.sep, ".").replace(".py", "")
 
     return module_name
+
+
+def get_func_annotations(func):
+    """
+    Get the annotations of a function
+    """
+    signature = inspect.signature(func)
+    params = signature.parameters
+    func_annotations = []
+    for name, param in params.items():
+        param_info = {}
+        param_info["parameter"] = name
+        param_info["type"] = param.annotation
+        param_info["default_value"] = param.default
+        param_info["kind"] = param.kind
+        func_annotations.append(param_info)
+    
+    return func_annotations
