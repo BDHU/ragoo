@@ -381,7 +381,6 @@ def get_rag(output_node: Node):
                 "calling_obj"
             ].get_class_path()
             meta["calling_class_import_module"] = g.call_meta["calling_obj"].__module__
-            print(f"Deleted func: {meta['func']} and calling_obj:{meta['calling_obj']}")
             del meta["func"], meta["calling_obj"]
             rag.append(meta)
     return rag
