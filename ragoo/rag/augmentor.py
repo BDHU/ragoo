@@ -1,8 +1,6 @@
 from typing import Any
 import sys, os
 
-import torch
-
 import ragoo
 from ragoo import Node
 
