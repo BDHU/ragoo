@@ -8,7 +8,6 @@ processes = []
 
 
 def start_process(script_name, *args, stdin_data=None):
-    """Starts a subprocess and optionally sends dilld data via stdin."""
     workspace_dir = os.environ.get("WORKSPACE_DIR", os.getcwd())
     script_path = os.path.join(workspace_dir, "orchestration", f"{script_name}.py")
 
@@ -25,17 +24,15 @@ def start_process(script_name, *args, stdin_data=None):
 
 
 def stop_processes():
-    """Terminates all running processes."""
     for process in processes:
         process.terminate()
         process.wait()
     print("Servers stopped.")
 
 
-def start_servers(rag_calling: list, server_port="50051"):
-    """Starts the scheduler and node servers."""
+def start_servers(rag_calling: list, server_port="50054"):
     print("Starting servers...")
-    start_process("scheduler", server_port)
+    start_process("scheduler", server_port, stdin_data=dill.dumps(rag_calling))
     scheduler_address = f"localhost:{server_port}"
 
     for r in rag_calling:
