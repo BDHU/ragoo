@@ -3,9 +3,9 @@
 import grpc
 import warnings
 
-from . import node_pb2 as node__pb2
+from protos import node_pb2 as protos_dot_node__pb2
 
-GRPC_GENERATED_VERSION = "1.69.0"
+GRPC_GENERATED_VERSION = "1.68.1"
 GRPC_VERSION = grpc.__version__
 _version_not_supported = False
 
@@ -21,7 +21,7 @@ except ImportError:
 if _version_not_supported:
     raise RuntimeError(
         f"The grpc package installed is at version {GRPC_VERSION},"
-        + f" but the generated code in node_pb2_grpc.py depends on"
+        + f" but the generated code in protos/node_pb2_grpc.py depends on"
         + f" grpcio>={GRPC_GENERATED_VERSION}."
         + f" Please upgrade your grpc module to grpcio>={GRPC_GENERATED_VERSION}"
         + f" or downgrade your generated code using grpcio-tools<={GRPC_VERSION}."
@@ -39,8 +39,8 @@ class NodeStub(object):
         """
         self.RecvRequest = channel.unary_unary(
             "/node.Node/RecvRequest",
-            request_serializer=node__pb2.Request.SerializeToString,
-            response_deserializer=node__pb2.StatusResponse.FromString,
+            request_serializer=protos_dot_node__pb2.Request.SerializeToString,
+            response_deserializer=protos_dot_node__pb2.Response.FromString,
             _registered_method=True,
         )
 
@@ -59,8 +59,8 @@ def add_NodeServicer_to_server(servicer, server):
     rpc_method_handlers = {
         "RecvRequest": grpc.unary_unary_rpc_method_handler(
             servicer.RecvRequest,
-            request_deserializer=node__pb2.Request.FromString,
-            response_serializer=node__pb2.StatusResponse.SerializeToString,
+            request_deserializer=protos_dot_node__pb2.Request.FromString,
+            response_serializer=protos_dot_node__pb2.Response.SerializeToString,
         ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -91,8 +91,8 @@ class Node(object):
             request,
             target,
             "/node.Node/RecvRequest",
-            node__pb2.Request.SerializeToString,
-            node__pb2.StatusResponse.FromString,
+            protos_dot_node__pb2.Request.SerializeToString,
+            protos_dot_node__pb2.Response.FromString,
             options,
             channel_credentials,
             insecure,

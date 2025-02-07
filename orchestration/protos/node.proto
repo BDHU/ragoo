@@ -3,14 +3,13 @@ syntax = "proto3";
 package node;
 
 service Node {
-    rpc RecvRequest(Request) returns (StatusResponse) {}
+    rpc RecvRequest(Request) returns (Response) {}
 }
 
 message Request {
     string payload = 1;
 }
 
-message StatusResponse {
-    bool success = 1;
-    string message = 2;
+message Response {
+    string payload = 1;
 }

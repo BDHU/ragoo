@@ -3,9 +3,9 @@
 import grpc
 import warnings
 
-from . import scheduler_pb2 as scheduler__pb2
+from . import scheduler_pb2 as protos_dot_scheduler__pb2
 
-GRPC_GENERATED_VERSION = "1.69.0"
+GRPC_GENERATED_VERSION = "1.68.1"
 GRPC_VERSION = grpc.__version__
 _version_not_supported = False
 
@@ -21,7 +21,7 @@ except ImportError:
 if _version_not_supported:
     raise RuntimeError(
         f"The grpc package installed is at version {GRPC_VERSION},"
-        + f" but the generated code in scheduler_pb2_grpc.py depends on"
+        + f" but the generated code in protos/scheduler_pb2_grpc.py depends on"
         + f" grpcio>={GRPC_GENERATED_VERSION}."
         + f" Please upgrade your grpc module to grpcio>={GRPC_GENERATED_VERSION}"
         + f" or downgrade your generated code using grpcio-tools<={GRPC_VERSION}."
@@ -37,16 +37,22 @@ class SchedulerStub(object):
         Args:
             channel: A grpc.Channel.
         """
-        self.RecvResponse = channel.unary_unary(
-            "/scheduler.Scheduler/RecvResponse",
-            request_serializer=scheduler__pb2.RequestResponse.SerializeToString,
-            response_deserializer=scheduler__pb2.StatusResponse.FromString,
+        self.RecvRequest = channel.unary_unary(
+            "/scheduler.Scheduler/RecvRequest",
+            request_serializer=protos_dot_scheduler__pb2.Request.SerializeToString,
+            response_deserializer=protos_dot_scheduler__pb2.Response.FromString,
             _registered_method=True,
         )
         self.RegisterServer = channel.unary_unary(
             "/scheduler.Scheduler/RegisterServer",
-            request_serializer=scheduler__pb2.ServerAddress.SerializeToString,
-            response_deserializer=scheduler__pb2.StatusResponse.FromString,
+            request_serializer=protos_dot_scheduler__pb2.Request.SerializeToString,
+            response_deserializer=protos_dot_scheduler__pb2.Response.FromString,
+            _registered_method=True,
+        )
+        self.RunRAG = channel.unary_unary(
+            "/scheduler.Scheduler/RunRAG",
+            request_serializer=protos_dot_scheduler__pb2.Request.SerializeToString,
+            response_deserializer=protos_dot_scheduler__pb2.Response.FromString,
             _registered_method=True,
         )
 
@@ -54,7 +60,7 @@ class SchedulerStub(object):
 class SchedulerServicer(object):
     """Missing associated documentation comment in .proto file."""
 
-    def RecvResponse(self, request, context):
+    def RecvRequest(self, request, context):
         """Missing associated documentation comment in .proto file."""
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details("Method not implemented!")
@@ -66,18 +72,29 @@ class SchedulerServicer(object):
         context.set_details("Method not implemented!")
         raise NotImplementedError("Method not implemented!")
 
+    def RunRAG(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details("Method not implemented!")
+        raise NotImplementedError("Method not implemented!")
+
 
 def add_SchedulerServicer_to_server(servicer, server):
     rpc_method_handlers = {
-        "RecvResponse": grpc.unary_unary_rpc_method_handler(
-            servicer.RecvResponse,
-            request_deserializer=scheduler__pb2.RequestResponse.FromString,
-            response_serializer=scheduler__pb2.StatusResponse.SerializeToString,
+        "RecvRequest": grpc.unary_unary_rpc_method_handler(
+            servicer.RecvRequest,
+            request_deserializer=protos_dot_scheduler__pb2.Request.FromString,
+            response_serializer=protos_dot_scheduler__pb2.Response.SerializeToString,
         ),
         "RegisterServer": grpc.unary_unary_rpc_method_handler(
             servicer.RegisterServer,
-            request_deserializer=scheduler__pb2.ServerAddress.FromString,
-            response_serializer=scheduler__pb2.StatusResponse.SerializeToString,
+            request_deserializer=protos_dot_scheduler__pb2.Request.FromString,
+            response_serializer=protos_dot_scheduler__pb2.Response.SerializeToString,
+        ),
+        "RunRAG": grpc.unary_unary_rpc_method_handler(
+            servicer.RunRAG,
+            request_deserializer=protos_dot_scheduler__pb2.Request.FromString,
+            response_serializer=protos_dot_scheduler__pb2.Response.SerializeToString,
         ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -92,7 +109,7 @@ class Scheduler(object):
     """Missing associated documentation comment in .proto file."""
 
     @staticmethod
-    def RecvResponse(
+    def RecvRequest(
         request,
         target,
         options=(),
@@ -107,9 +124,9 @@ class Scheduler(object):
         return grpc.experimental.unary_unary(
             request,
             target,
-            "/scheduler.Scheduler/RecvResponse",
-            scheduler__pb2.RequestResponse.SerializeToString,
-            scheduler__pb2.StatusResponse.FromString,
+            "/scheduler.Scheduler/RecvRequest",
+            protos_dot_scheduler__pb2.Request.SerializeToString,
+            protos_dot_scheduler__pb2.Response.FromString,
             options,
             channel_credentials,
             insecure,
@@ -138,8 +155,38 @@ class Scheduler(object):
             request,
             target,
             "/scheduler.Scheduler/RegisterServer",
-            scheduler__pb2.ServerAddress.SerializeToString,
-            scheduler__pb2.StatusResponse.FromString,
+            protos_dot_scheduler__pb2.Request.SerializeToString,
+            protos_dot_scheduler__pb2.Response.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True,
+        )
+
+    @staticmethod
+    def RunRAG(
+        request,
+        target,
+        options=(),
+        channel_credentials=None,
+        call_credentials=None,
+        insecure=False,
+        compression=None,
+        wait_for_ready=None,
+        timeout=None,
+        metadata=None,
+    ):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            "/scheduler.Scheduler/RunRAG",
+            protos_dot_scheduler__pb2.Request.SerializeToString,
+            protos_dot_scheduler__pb2.Response.FromString,
             options,
             channel_credentials,
             insecure,

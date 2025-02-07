@@ -30,9 +30,14 @@ def stop_processes():
     print("Servers stopped.")
 
 
-def start_servers(rag_calling: list, server_port="50054"):
+def start_servers(rag_calling, server_port="50054"):
     print("Starting servers...")
-    start_process("scheduler", server_port, stdin_data=dill.dumps(rag_calling))
+    start_process(
+        "scheduler",
+        server_port,
+        str(len(rag_calling)),
+        stdin_data=dill.dumps(rag_calling),
+    )
     scheduler_address = f"localhost:{server_port}"
 
     for r in rag_calling:

@@ -3,20 +3,15 @@ syntax = "proto3";
 package scheduler;
 
 service Scheduler {
-    rpc RecvResponse(RequestResponse) returns (StatusResponse) {}
-    rpc RegisterServer (ServerAddress) returns (StatusResponse) {}
+    rpc RecvRequest(Request) returns (Response) {}
+    rpc RegisterServer(Request) returns (Response) {}
+    rpc RunRAG(Request) returns (Response) {}
 }
 
-message RequestResponse {
+message Request {
     string payload = 1;
 }
 
-message ServerAddress {
-    string address = 1;
-    string metadata = 2;
-}
-
-message StatusResponse {
-    bool success = 1;
-    string message = 2;
+message Response {
+    string payload = 1;
 }

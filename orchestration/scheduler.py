@@ -6,78 +6,77 @@ from concurrent import futures
 from protos import scheduler_pb2_grpc, node_pb2_grpc, node_pb2
 import sys
 import dill
+import time
+from collections import defaultdict
 
 
 class SchedulerFront(scheduler_pb2_grpc.SchedulerServicer):
     def __init__(self):
         super().__init__()
-        self.response_queue = Queue()
-        self.id_to_server = {}
+        self.request_queue = Queue()
+        self.id_to_servers = defaultdict(list)
 
     def RegisterServer(self, request, context):
-        server_address, metadata = request.address, int(request.metadata)
-        self.id_to_server[metadata] = server_address
-        print("Registered server", metadata, "at", server_address)
-        return node_pb2.StatusResponse(success=True)
+        node_info = json.loads(request.payload)
+        self.id_to_servers[node_info["id"]].append(node_info["server_address"])
+        return node_pb2.Response(payload="")
 
-    def RecvResponse(self, response, context):
-        try:
-            payload = json.loads(response.payload)
-            print("Received response ", payload)
-            self.response_queue.put(payload)
-            return node_pb2.StatusResponse(success=True)
-        except Exception as e:
-            print("Error processing request", e)
-        return node_pb2.StatusResponse(success=False)
+    def RunRAG(self, request, context):
+        self.request_queue.put(json.loads(request.payload))
+        return node_pb2.Response(payload="")
 
-    def return_responses(self):
-        responses = []
-        while not self.response_queue.empty():
-            responses.append(self.response_queue.get())
-        return responses
+    def return_requests(self):
+        requests = []
+        while not self.request_queue.empty():
+            requests.append(self.request_queue.get())
+        return requests
 
 
 class Scheduler:
-    def __init__(self, server_port: str):
+    def __init__(self, server_port: str, num_servers: int):
         self.server, self.scheduler_frontend = launch_server(server_port)
         self.computation_graph = dill.loads(sys.stdin.buffer.read())
 
-        import time
-
-        id_set = {node.get("calling_obj_id") for node in self.computation_graph}
-        while len(id_set) != len(self.scheduler_frontend.id_to_server):
+        # Wait for all servers to register
+        while (
+            sum(len(v) for v in self.scheduler_frontend.id_to_servers.values())
+            < num_servers
+        ):
             time.sleep(1)
-
-        print("All servers registered. Starting computation...")
-        self.send_request()
 
     def run_scheduler(self):
         while True:
-            responses = self.scheduler_frontend.return_responses()
-            for response in responses:
-                self.send_request(response)
+            requests = self.scheduler_frontend.return_requests()
+            for request in requests:
+                output = self.run_rag(request)
+                print("Output:", output)
 
-    def send_request(self, *args, **kwargs):
-        if not self.computation_graph:
-            return
+    def prepare_request(self, prev, operation, parameters):
+        return json.dumps(
+            {
+                "func_module": operation.get("func_module"),
+                "func_name": operation.get("func_name"),
+                "args": [prev] + parameters["args"]
+                if prev is not None
+                else parameters["args"],
+                "kwargs": parameters["kwargs"],
+            }
+        )
 
-        request = self.computation_graph.pop(0)
-        if address := self.scheduler_frontend.id_to_server.get(
-            request.pop("calling_obj_id", None)
-        ):
-            with grpc.insecure_channel(address) as channel:
-                for key in (
-                    "calling_obj",
-                    "calling_obj_module",
-                    "calling_class_init_params",
-                ):
-                    request.pop(key, None)
-
-                request.update({"args": args, "kwargs": kwargs})
-                node_pb2_grpc.NodeStub(channel).RecvRequest(
-                    node_pb2.Request(payload=json.dumps(request))
-                )
-                print("Sent request to", address)
+    def run_rag(self, parameters):
+        prev = None
+        for index, operation in enumerate(self.computation_graph):
+            adresses = self.scheduler_frontend.id_to_servers[
+                operation.get("calling_obj_id")
+            ]
+            for address in adresses:
+                with grpc.insecure_channel(address) as channel:
+                    stub = node_pb2_grpc.NodeStub(channel)
+                    request = self.prepare_request(prev, operation, parameters[index])
+                    prev = json.loads(
+                        stub.RecvRequest(node_pb2.Request(payload=request)).payload
+                    )["result"]
+        return prev
 
 
 def launch_server(server_port: str) -> Tuple[grpc.Server, SchedulerFront]:
@@ -97,5 +96,6 @@ def start_server(scheduler_server, port: str):
 
 if __name__ == "__main__":
     server_port = int(sys.argv[1])
-    scheduler = Scheduler(server_port)
+    num_servers = int(sys.argv[2])
+    scheduler = Scheduler(server_port, num_servers)
     scheduler.run_scheduler()
