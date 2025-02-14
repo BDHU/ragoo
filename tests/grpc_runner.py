@@ -11,7 +11,10 @@ from orchestration.protos import scheduler_pb2_grpc, scheduler_pb2
 if __name__ == "__main__":
     scheduler_port = "50054"
     params = [
-        {"args": ["In what country was Lost Gravity manufactured?"], "kwargs": {"n_results": 2}},
+        {
+            "args": ["In what country was Lost Gravity manufactured?"],
+            "kwargs": {"n_results": 2},
+        },
         {"args": [], "kwargs": {"template": "Here is the retrieve context: {}."}},
         {"args": [], "kwargs": {}},
     ]

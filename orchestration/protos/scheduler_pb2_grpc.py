@@ -3,7 +3,7 @@
 import grpc
 import warnings
 
-from . import scheduler_pb2 as protos_dot_scheduler__pb2
+from protos import scheduler_pb2 as protos_dot_scheduler__pb2
 
 GRPC_GENERATED_VERSION = "1.68.1"
 GRPC_VERSION = grpc.__version__
@@ -43,6 +43,12 @@ class SchedulerStub(object):
             response_deserializer=protos_dot_scheduler__pb2.Response.FromString,
             _registered_method=True,
         )
+        self.RecvResponse = channel.unary_unary(
+            "/scheduler.Scheduler/RecvResponse",
+            request_serializer=protos_dot_scheduler__pb2.Request.SerializeToString,
+            response_deserializer=protos_dot_scheduler__pb2.Response.FromString,
+            _registered_method=True,
+        )
         self.RegisterServer = channel.unary_unary(
             "/scheduler.Scheduler/RegisterServer",
             request_serializer=protos_dot_scheduler__pb2.Request.SerializeToString,
@@ -66,6 +72,12 @@ class SchedulerServicer(object):
         context.set_details("Method not implemented!")
         raise NotImplementedError("Method not implemented!")
 
+    def RecvResponse(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details("Method not implemented!")
+        raise NotImplementedError("Method not implemented!")
+
     def RegisterServer(self, request, context):
         """Missing associated documentation comment in .proto file."""
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
@@ -83,6 +95,11 @@ def add_SchedulerServicer_to_server(servicer, server):
     rpc_method_handlers = {
         "RecvRequest": grpc.unary_unary_rpc_method_handler(
             servicer.RecvRequest,
+            request_deserializer=protos_dot_scheduler__pb2.Request.FromString,
+            response_serializer=protos_dot_scheduler__pb2.Response.SerializeToString,
+        ),
+        "RecvResponse": grpc.unary_unary_rpc_method_handler(
+            servicer.RecvResponse,
             request_deserializer=protos_dot_scheduler__pb2.Request.FromString,
             response_serializer=protos_dot_scheduler__pb2.Response.SerializeToString,
         ),
@@ -125,6 +142,36 @@ class Scheduler(object):
             request,
             target,
             "/scheduler.Scheduler/RecvRequest",
+            protos_dot_scheduler__pb2.Request.SerializeToString,
+            protos_dot_scheduler__pb2.Response.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True,
+        )
+
+    @staticmethod
+    def RecvResponse(
+        request,
+        target,
+        options=(),
+        channel_credentials=None,
+        call_credentials=None,
+        insecure=False,
+        compression=None,
+        wait_for_ready=None,
+        timeout=None,
+        metadata=None,
+    ):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            "/scheduler.Scheduler/RecvResponse",
             protos_dot_scheduler__pb2.Request.SerializeToString,
             protos_dot_scheduler__pb2.Response.FromString,
             options,
