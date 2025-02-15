@@ -1,10 +1,7 @@
-import sys
 import os
 import dill
 from pssh.clients import SSHClient
 from tempfile import NamedTemporaryFile
-from collections import defaultdict
-from pssh.clients import SSHClient
 
 file_num = 0
 script_dir = os.path.abspath(os.path.dirname(__file__)) + "/"
@@ -37,12 +34,10 @@ def create_dill_file(data):
 
 def start_process(host, script, data, *args):
     global file_num
-    temp_file_path = create_dill_file(data)
+    client = SSHClient(host)
     file_path = f"/tmp/config{file_num}.dill"
     file_num += 1
-
-    client = SSHClient(host)
-    client.copy_file(temp_file_path, file_path)
+    client.copy_file(create_dill_file(data), file_path)
 
     command = (
         f"nohup bash -c 'export WORKSPACE_DIR=\"{os.environ['WORKSPACE_DIR']}\" && "
@@ -105,4 +100,4 @@ def run(computation_graph, hosts=None, config_file="config.txt"):
         hosts = ["localhost"] * (count + 1)  # +1 for scheduler
     start_servers(computation_graph, node_counts, mode, hosts)
 
-    print(f"=== All logs are being written to {GLOBAL_LOG_FILE} ===")
+    print(f"=== Logs are being written to {GLOBAL_LOG_FILE} ===")
