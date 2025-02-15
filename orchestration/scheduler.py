@@ -23,8 +23,8 @@ class SchedulerFront(scheduler_pb2_grpc.SchedulerServicer):
 
         if node_id not in self.id_to_servers:
             self.id_to_servers[node_id] = []
-
         self.id_to_servers[node_id].append(server_address)
+        print(f"[SCH] Registered server {node_id} at {server_address}", flush=True)
         return node_pb2.Response(payload="")
 
     def RunRAG(self, request, context):
@@ -32,11 +32,16 @@ class SchedulerFront(scheduler_pb2_grpc.SchedulerServicer):
         request_info = json.loads(request.payload)
         request_info["request_id"] = self.num_requests
         self.request_queue.put(request_info)
+        print(f"[SCH] Received RAG request {self.num_requests}", flush=True)
         return node_pb2.Response(payload="")
 
     def RecvResponse(self, request, context):
         response = json.loads(request.payload)
         self.request_queue.put(response)
+        print(
+            f"[SCH] Received response for request {response.get('request_id')}",
+            flush=True,
+        )
         return node_pb2.Response(payload="")
 
     def return_requests(self):
@@ -50,7 +55,6 @@ class Scheduler:
     def __init__(self):
         self.server, self.scheduler_frontend = launch_server()
         self.computation_graph = utils.load_node_config(sys.argv[1])
-
         self.mode = sys.argv[2]
         num_servers = int(sys.argv[3])
 
@@ -59,58 +63,83 @@ class Scheduler:
             < num_servers
         ):
             time.sleep(1)
-
+        print("[SCH] All node servers have registered...", flush=True)
         self.id_to_stage = {}
         self.id_to_parameters = {}
 
-    def run_scheduler(self):
+    def run(self):
         while True:
             requests = self.scheduler_frontend.return_requests()
             for request in requests:
+                print("[SCH] REQUEST:", request, flush=True)
                 request_id = request["request_id"]
                 if request_id not in self.id_to_stage:
                     self.id_to_stage[request_id] = -1
-                    self.id_to_parameters[request_id] = request
+                    self.id_to_parameters[request_id] = request["parameters"]
 
                 self.id_to_stage[request_id] += 1
                 pipeline_stage = self.id_to_stage[request_id]
-                self.process(
-                    request,
-                    None if pipeline_stage == 0 else request["output"],
-                    parameters=self.id_to_stage[request_id][pipeline_stage],
-                    operation=self.computation_graph[pipeline_stage],
-                )
+                if pipeline_stage >= len(self.computation_graph):
+                    print(
+                        f"[SCH] Finished request {request_id}. Output: {request.get('output', 'N/A')}",
+                        flush=True,
+                    )
+                else:
+                    self.process(
+                        request_id,
+                        prev=(
+                            request["query"]
+                            if pipeline_stage == 0
+                            else request.get("output")
+                        ),
+                        parameters=self.id_to_parameters[request_id][pipeline_stage],
+                        operation=self.computation_graph[pipeline_stage],
+                    )
 
-    def format(self, prev, parameters, operation):
+    def format(self, request_id, prev, parameters, operation):
         return json.dumps(
             {
+                "request_id": request_id,
                 "func_module": operation.get("func_module"),
                 "func_name": operation.get("func_name"),
-                "args": ([prev] + parameters["args"])
-                if prev is not None
-                else parameters["args"],
+                "args": (
+                    ([prev] + parameters["args"])
+                    if prev is not None
+                    else parameters["args"]
+                ),
                 "kwargs": parameters["kwargs"],
             }
         )
 
-    def process(self, prev, parameters, operation):
-        for address in self.get_addresses(operation["calling_obj_id"]):
+    def process(self, request_id, prev, parameters, operation):
+        addresses = self.get_addresses(operation["calling_obj_id"])
+        print(
+            f"[SCH] Processing stage {self.id_to_stage[request_id]} for request {request_id} on addresses {addresses}",
+            flush=True,
+        )
+        for address in addresses:
             with grpc.insecure_channel(address) as channel:
                 stub = node_pb2_grpc.NodeStub(channel)
-                request_payload = self.format(prev, parameters, operation)
+                request_payload = self.format(request_id, prev, parameters, operation)
                 stub.RecvRequest(node_pb2.Request(payload=request_payload))
+                print(
+                    f"[SCH] Sent request to {address} with payload: {request_payload}",
+                    flush=True,
+                )
 
     def get_addresses(self, node_id) -> list:
+        servers = self.scheduler_frontend.id_to_servers.get(node_id, [])
         if self.mode == "replication":
-            return [random.choice(self.scheduler_frontend.id_to_servers[node_id])]
+            return [random.choice(servers)] if servers else []
         elif self.mode == "partitioning":
-            return self.scheduler_frontend.id_to_servers[node_id]
+            return servers
+        return []
 
 
 def launch_server() -> Tuple[grpc.Server, SchedulerFront]:
     scheduler_server = SchedulerFront()
     server = start_server(scheduler_server)
-    print(f"Scheduler server started on port {utils.SCHEDULER_PORT}")
+    print(f"[SCH] Scheduler server started on port {utils.SCHEDULER_PORT}", flush=True)
     return server, scheduler_server
 
 
@@ -124,4 +153,4 @@ def start_server(scheduler_server):
 
 if __name__ == "__main__":
     scheduler = Scheduler()
-    scheduler.run_scheduler()
+    scheduler.run()

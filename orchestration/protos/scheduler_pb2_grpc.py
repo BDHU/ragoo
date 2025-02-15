@@ -3,7 +3,7 @@
 import grpc
 import warnings
 
-from protos import scheduler_pb2 as protos_dot_scheduler__pb2
+from . import scheduler_pb2 as protos_dot_scheduler__pb2
 
 GRPC_GENERATED_VERSION = "1.68.1"
 GRPC_VERSION = grpc.__version__

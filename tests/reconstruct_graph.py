@@ -26,8 +26,6 @@ retriever = ChromaRetriever(embedding_function=google_ef)
 
 # 3. Initialize the augmenter
 augmenter = Augmenter()
-augmenter2 = Augmenter()
-
 
 # 4. Add data to the retriever
 passages = [
@@ -59,16 +57,9 @@ retriever.query_helper = types.MethodType(query_helper, retriever)
 retrieved_results = retriever.query_helper(query=query, n_results=1)
 template = "Here is the retrieve context: {}."
 augmented_text = augmenter.format(template, retrieved_results)
-augmented_text2 = augmenter2.format(template, augmented_text)
-# result = google_gen(augmented_text)
-result = google_gen(augmented_text2)
+result = google_gen(augmented_text)
 
-print("============ Graph ============")
-rag_calling = ragoo.get_rag(result)
-for r in rag_calling:
-    pprint.pprint(r)
-
-print("============ Orchestrator ============")
-import orchestration.orchestrator as orchestrator
-
-orchestrator.run(rag_calling)
+if __name__ == "__main__":
+    rag_calling = ragoo.get_rag(result)
+    import orchestration.orchestrator as orchestrator
+    orchestrator.run(rag_calling)
