@@ -1,4 +1,5 @@
 from ragoo.core.graph import *
+
 # from fluid.llm.vllm import VLLM
 from ragoo.utils import make, add
 from ragoo.rag.retrieve import ChromaRetriever, Retriever, BingRetriever
@@ -8,7 +9,7 @@ from ragoo.rag.augmentor import Augmenter
 __all__ = [
     # "VLLM",
     "make",
-    "add"
+    "add",
     "Retriever",
     "ChromaRetriever",
     "BingRetriever",

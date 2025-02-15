@@ -1,0 +1,4 @@
+ChromaRetriever=1
+Augmenter=1
+GoogleGenerator=1
+partitioning

@@ -1,13 +1,14 @@
-import dill
 import json
 import grpc
 import sys
 import os
-from typing import Tuple
-from concurrent import futures
-from protos import node_pb2, node_pb2_grpc, scheduler_pb2_grpc, scheduler_pb2
 import importlib
 import inspect
+from typing import Tuple
+from concurrent import futures
+from queue import Queue
+from protos import node_pb2, node_pb2_grpc, scheduler_pb2_grpc, scheduler_pb2
+import utils
 
 project_root = os.environ["WORKSPACE_DIR"]
 if project_root not in sys.path:
@@ -17,24 +18,29 @@ from ragoo.core.graph import CallNode
 
 
 class NodeFront(node_pb2_grpc.NodeServicer):
-    def __init__(self, node_instance):
-        super().__init__()
-        self.node_instance = node_instance
+    def __init__(self):
+        self.request_queue = Queue()
 
     def RecvRequest(self, request, context):
-        response = self.node_instance.process_request(request.payload)
-        return node_pb2.Response(payload=response)
+        self.request_queue.put(request.payload)
+        return node_pb2.Response(payload=json.dumps({"status": "received"}))
+
+    def return_requests(self):
+        requests = []
+        while not self.request_queue.empty():
+            requests.append(self.request_queue.get())
+        return requests
 
 
 class Node:
-    def __init__(self, scheduler_address: str):
-        self.scheduler_address = scheduler_address
-        self.server, self.node_frontend, self.server_address = launch_server(self)
-        self._initialize_component()
+    def __init__(self):
+        self.scheduler_address = f"{sys.argv[2]}:{utils.SCHEDULER_PORT}"
+        self.server, self.node_frontend, self.server_address = launch_server()
+        self.initialize_component()
         self.register_server()
 
-    def _initialize_component(self):
-        parameters = dill.loads(sys.stdin.buffer.read())
+    def initialize_component(self):
+        parameters = utils.load_node_config(sys.argv[1])
         module = importlib.import_module(parameters["calling_class_import_module"])
         RAGComponent = getattr(module, parameters["calling_class"])
         self.rag_component = RAGComponent(
@@ -47,17 +53,22 @@ class Node:
     def register_server(self):
         with grpc.insecure_channel(self.scheduler_address) as channel:
             stub = scheduler_pb2_grpc.SchedulerStub(channel)
-            stub.RegisterServer(
-                scheduler_pb2.Request(
-                    payload=json.dumps(
-                        {"server_address": self.server_address, "id": self.node_id}
-                    )
-                )
+            payload = json.dumps(
+                {"server_address": self.server_address, "node_id": self.node_id}
+            )
+            stub.RegisterServer(scheduler_pb2.Request(payload=payload))
+            print(
+                f"[NODE] Registered with scheduler at {self.scheduler_address}",
+                flush=True,
             )
 
-    def process_request(self, raw_request):
-        print("Processing request", raw_request)
-        request = json.loads(raw_request)
+    def run(self):
+        while True:
+            requests = self.node_frontend.return_requests()
+            for request in requests:
+                self.process(json.loads(request))
+
+    def process(self, request):
         module = importlib.import_module(request["func_module"])
         func = getattr(module, request["func_name"], None) or getattr(
             self.rag_component, request["func_name"], None
@@ -74,19 +85,30 @@ class Node:
         if isinstance(response, CallNode):
             response = response.get()
 
-        return json.dumps({"result": response})
+        response_payload = json.dumps(
+            {
+                "request_id": request["request_id"],
+                "node_id": self.node_id,
+                "output": response,
+            }
+        )
+
+        print("[NODE] RESPONSE:", response_payload, flush=True)
+        with grpc.insecure_channel(self.scheduler_address) as channel:
+            stub = scheduler_pb2_grpc.SchedulerStub(channel)
+            stub.RecvResponse(scheduler_pb2.Request(payload=response_payload))
 
 
-def launch_server(node_instance) -> Tuple[grpc.Server, NodeFront, str]:
-    node_server = NodeFront(node_instance)
+def launch_server() -> Tuple[grpc.Server, NodeFront, str]:
+    node_server = NodeFront()
     server, server_port = start_server(node_server)
-    server_address = f"localhost:{server_port}"
-    print("Node server started at", server_address)
+    server_address = f"{utils.get_ip_address()}:{server_port}"
+    print(f"[NODE] Node server started at {server_address}", flush=True)
     return server, node_server, server_address
 
 
 def start_server(node_server):
-    server = grpc.server(futures.ThreadPoolExecutor(max_workers=10))
+    server = grpc.server(futures.ThreadPoolExecutor(max_workers=1))
     node_pb2_grpc.add_NodeServicer_to_server(node_server, server)
     port = server.add_insecure_port("[::]:0")
     server.start()
@@ -94,6 +116,5 @@ def start_server(node_server):
 
 
 if __name__ == "__main__":
-    scheduler_address = sys.argv[1]
-    node = Node(scheduler_address)
-    node.server.wait_for_termination()
+    node = Node()
+    node.run()

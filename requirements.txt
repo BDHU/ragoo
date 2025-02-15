@@ -9,3 +9,5 @@ semantic-text-splitter
 faiss-cpu
 accelerate
 transformers
+dill
+parallel-ssh

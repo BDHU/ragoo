@@ -46,10 +46,12 @@ retriever.add(data=passages, ids=data_ids)
 # build graph
 query = "In what country was Lost Gravity manufactured?"
 
+
 # # query helper
 @ragoo.make
 def query_helper(self, query, n_results=1):
     return self.query(query_texts=query, n_results=n_results).get()["documents"][0][0]
+
 
 retriever.query_helper = types.MethodType(query_helper, retriever)
 retrieved_results = retriever.query_helper(query=query, n_results=1)
@@ -57,12 +59,7 @@ template = "Here is the retrieve context: {}."
 augmented_text = augmenter.format(template, retrieved_results)
 result = google_gen(augmented_text)
 
-print("============ Graph ============")
-rag_calling = ragoo.get_rag(result)
-for r in rag_calling:
-    pprint.pprint(r)
-
-print("============ Orchestrator ============")
 if __name__ == "__main__":
-    from orchestration import process_manager
-    process_manager.start_servers(rag_calling)
+    rag_calling = ragoo.get_rag(result)
+    import orchestration.orchestrator as orchestrator
+    orchestrator.run(rag_calling)

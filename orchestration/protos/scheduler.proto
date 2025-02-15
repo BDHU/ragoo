@@ -4,6 +4,7 @@ package scheduler;
 
 service Scheduler {
     rpc RecvRequest(Request) returns (Response) {}
+    rpc RecvResponse(Request) returns (Response) {}
     rpc RegisterServer(Request) returns (Response) {}
     rpc RunRAG(Request) returns (Response) {}
 }
