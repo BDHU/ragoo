@@ -37,7 +37,7 @@ def method_decorator(decorator):
 @method_decorator
 def make(method):
     """
-    Decorator to make a method, use this only for bound method
+    Decorator to make a METHOD, use this only for bound method
     """
 
     @functools.wraps(method)
@@ -49,7 +49,7 @@ def make(method):
 
 def add(func):
     """
-    Decorator to make a function, this will NOT work
+    Decorator to make a FUNCTION, this will NOT work
     for bound method.
     """
 
