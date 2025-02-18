@@ -1,0 +1,26 @@
+{
+    "RAG": [
+        {
+            "name" : "ChromaRetriever",
+            "num_instances" : 1,
+            "mode" : "replication",
+            "address" : "localhost"
+        },
+        {
+            "name" : "Augmenter",
+            "num_instances" : 1,
+            "mode" : "replication",
+            "address" : "localhost"
+        },
+        {
+            "name" : "VLLM",
+            "num_instances" : 1,
+            "mode" : "replication",
+            "address" : "localhost"
+        }
+    ],
+    "ssh_config": {
+        "user" : "edwardhu",
+        "password" : "password"
+    }
+}
