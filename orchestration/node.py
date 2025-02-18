@@ -48,7 +48,7 @@ class Node:
             **parameters["calling_class_init_params"].pop("kwargs", {}),
             **parameters["calling_class_init_params"],
         )
-        self.node_id = parameters["calling_obj_id"]
+        self.node_id = str(parameters["calling_obj_id"])
 
     def register_server(self):
         with grpc.insecure_channel(self.scheduler_address) as channel:

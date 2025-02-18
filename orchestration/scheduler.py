@@ -13,7 +13,7 @@ from collections import defaultdict
 
 class SchedulerFront(scheduler_pb2_grpc.SchedulerServicer):
     def __init__(self):
-        self.modes = json.loads(sys.argv[2])
+        self.modes = json.loads(sys.argv[2].replace('\\"', '"'))
         self.request_queue = Queue()
         self.id_to_servers = {}
         self.partitions = defaultdict(list)
@@ -48,17 +48,16 @@ class SchedulerFront(scheduler_pb2_grpc.SchedulerServicer):
             flush=True,
         )
 
-        if self.modes[node_id] == "partitioning":
+        if self.modes[node_id] == utils.MODE_TYPES[1]:
             key = (request_id, node_id)
             self.partitions[key].append(response["output"])
             if len(self.partitions[key]) == len(self.id_to_servers[node_id]):
-                response = json.dumps(
-                    {
-                        "request_id": request_id,
-                        "node_id": node_id,
-                        "output": self.partitions[key],  # TODO: Add joining logic
-                    }
-                )
+                response = {
+                    "request_id": request_id,
+                    "node_id": node_id,
+                    "output": str(self.partitions[key]),  # TODO: Add joining logic
+                }
+                print(f"[SCH] PARTITION JOINED! NEW REQUEST {response}", flush=True)
                 self.request_queue.put(response)
                 del self.partitions[key]
         else:
@@ -133,7 +132,7 @@ class Scheduler:
         )
 
     def process(self, request_id, prev, parameters, operation):
-        addresses = self.get_addresses(operation["calling_obj_id"])
+        addresses = self.get_addresses(str(operation["calling_obj_id"]))
         print(
             f"[SCH] Processing stage {self.id_to_stage[request_id]} for request {request_id} on addresses {addresses}",
             flush=True,
@@ -150,12 +149,13 @@ class Scheduler:
 
     def get_addresses(self, node_id) -> list:
         servers = self.scheduler_frontend.id_to_servers.get(node_id, [])
-        if self.mode == "replication":
+        mode = self.scheduler_frontend.modes[node_id]
+        if mode == utils.MODE_TYPES[0]:
             return [random.choice(servers)] if servers else []
-        elif self.mode == "partitioning":
+        elif mode == utils.MODE_TYPES[1]:
             return servers
         raise ValueError(
-            f"Invalid mode '{self.mode}' for node {node_id}. Expected 'replication' or 'partitioning'."
+            f"Invalid mode '{mode}' for node {node_id}. Expected 'replication' or 'partition'."
         )
 
 

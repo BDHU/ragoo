@@ -3,7 +3,8 @@ import os
 import dill
 from pssh.clients import SSHClient
 from tempfile import NamedTemporaryFile
-import utils
+from .utils import MODE_TYPES
+import shlex
 
 file_num = 0
 script_dir = os.path.abspath(os.path.dirname(__file__)) + "/"
@@ -12,7 +13,7 @@ os.makedirs(output_dir, exist_ok=True)
 GLOBAL_LOG_FILE = f"{output_dir}/orchestrator.log"
 
 
-def read_config(config_file_path, class_instance_counts):
+def read_config(config_file_path, instance_counts):
     modes = {}
     node_counts = {}
     total_count = 0
@@ -26,14 +27,14 @@ def read_config(config_file_path, class_instance_counts):
 
         component, count = map(str.strip, lines[i].split("=", 1))
 
-        if component not in node_counts:
+        if component not in instance_counts:
             raise ValueError(f"Invalid node type: {component}")
 
         node_counts[component] = int(count)
-        total_count += class_instance_counts[component] * node_counts[component]
+        total_count += instance_counts[component] * node_counts[component]
 
         mode = lines[i + 1].strip().lower()
-        if mode not in utils.MODE_TYPES:
+        if mode not in MODE_TYPES:
             raise ValueError(f"Invalid mode type: {mode}")
 
         modes[component] = mode
@@ -55,22 +56,23 @@ def start_process(host, script, data, *args):
     client.copy_file(create_dill_file(data), file_path)
 
     command = (
-        f"nohup bash -c 'export WORKSPACE_DIR=\"{os.environ['WORKSPACE_DIR']}\" && "
+        f"nohup bash -c `export WORKSPACE_DIR=\"{os.environ['WORKSPACE_DIR']}\" && "
         f"export GOOGLE_KEY=\"{os.environ['GOOGLE_KEY']}\" && "
-        f"PYTHONUNBUFFERED=1 python3 {script} {file_path} {' '.join(map(str, args))} "
-        f">> {GLOBAL_LOG_FILE} 2>&1' &"
+        f"PYTHONUNBUFFERED=1 python3 {script} {file_path} {' '.join(arg for arg in args)} "
+        f">> {GLOBAL_LOG_FILE} 2>&1` &"
     )
 
     client.run_command(command)
 
 
 def start_servers(computation_graph, node_counts, modes, hosts):
+    print(f"=== Logs are being written to {GLOBAL_LOG_FILE} ===")
     start_process(
         hosts[0],
         f"{script_dir}scheduler.py",
         computation_graph,
         modes,
-        len(hosts) - 1,
+        str(len(hosts) - 1),
     )
     node_index = 1
     instantiated_ids = set()
@@ -105,12 +107,11 @@ def compute_calling_class_counts(computation_graph):
 
 
 def get_obj_id_modes(computation_graph, modes):
-    mode_dict = {}
-    for node in computation_graph:
-        class_type = node["calling_class"]
-        if class_type in modes:
-            mode_dict[node["calling_obj_id"]] = modes[class_type]
-    return json.dumps(mode_dict)
+    mode_dict = {
+        node["calling_obj_id"]: modes[node["calling_class"]]
+        for node in computation_graph
+    }
+    return shlex.quote(json.dumps(mode_dict).replace('"', '\\"'))
 
 
 def run(computation_graph, hosts=None, config_file="config.txt"):
@@ -129,5 +130,3 @@ def run(computation_graph, hosts=None, config_file="config.txt"):
         get_obj_id_modes(computation_graph, modes),
         hosts,
     )
-
-    print(f"=== Logs are being written to {GLOBAL_LOG_FILE} ===")
