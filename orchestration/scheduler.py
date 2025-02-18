@@ -84,8 +84,10 @@ class Scheduler:
         ):
             time.sleep(1)
         print("[SCH] All node servers have registered...", flush=True)
+
         self.id_to_stage = {}
         self.id_to_parameters = {}
+        self.id_to_time = {}
 
     def run(self):
         while True:
@@ -94,14 +96,17 @@ class Scheduler:
                 print("[SCH] REQUEST:", request, flush=True)
                 request_id = request["request_id"]
                 if request_id not in self.id_to_stage:
+                    self.id_to_time[request_id] = time.time()
                     self.id_to_stage[request_id] = -1
                     self.id_to_parameters[request_id] = request["parameters"]
 
                 self.id_to_stage[request_id] += 1
                 pipeline_stage = self.id_to_stage[request_id]
                 if pipeline_stage >= len(self.computation_graph):
+                    total_time = time.time() - self.id_to_time[request_id]
+                    self.id_to_parameters[request_id] = total_time
                     print(
-                        f"[SCH] Finished request {request_id}. Output: {request.get('output', 'N/A')}",
+                        f"[SCH] Finished request {request_id} in {total_time:.3f} seconds. Output: {request.get('output', 'N/A')}",
                         flush=True,
                     )
                 else:
