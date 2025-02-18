@@ -5,6 +5,7 @@ chromadb
 setuptools
 google-generativeai
 networkx
+grpcio
 grpcio-tools
 semantic-text-splitter
 faiss-cpu

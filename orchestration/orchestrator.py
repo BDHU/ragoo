@@ -12,34 +12,28 @@ output_dir = "/tmp/pssh_logs"
 os.makedirs(output_dir, exist_ok=True)
 GLOBAL_LOG_FILE = f"{output_dir}/orchestrator.log"
 
-
 def read_config(config_file_path, instance_counts):
     modes = {}
     node_counts = {}
     total_count = 0
 
     with open(config_file_path, "r") as file:
-        lines = file.readlines()
-
-    for i in range(0, len(lines), 2):
-        if i + 1 >= len(lines):
-            raise ValueError("Incomplete configuration file.")
-
-        component, count = map(str.strip, lines[i].split("=", 1))
-
-        if component not in instance_counts:
-            raise ValueError(f"Invalid node type: {component}")
-
-        node_counts[component] = int(count)
-        total_count += instance_counts[component] * node_counts[component]
-
-        mode = lines[i + 1].strip().lower()
+        # lines = file.readlines()
+        data = json.load(file)
+        
+    ssh_config = data["ssh_config"]
+    rag_info = data["RAG"]
+    for r in rag_info:
+        component = r["name"].strip()
+        count = r["num_instances"]
+        mode = r["mode"].strip()
         if mode not in MODE_TYPES:
             raise ValueError(f"Invalid mode type: {mode}")
-
+        node_counts[component] = count
+        total_count += instance_counts[component] * node_counts[component]
         modes[component] = mode
 
-    return node_counts, modes, total_count
+    return node_counts, modes, total_count, ssh_config
 
 
 def create_dill_file(data):
@@ -48,9 +42,13 @@ def create_dill_file(data):
         return temp_file.name
 
 
-def start_process(host, script, data, *args):
+def start_process(host, script, data, *args, **kwargs):
     global file_num
-    client = SSHClient(host)
+    if "ssh_config" in kwargs:
+        ssh_config = kwargs["ssh_config"]
+        client = SSHClient(host, user=ssh_config["user"], password=ssh_config["password"])
+    else:
+        client = SSHClient(host)
     file_path = f"/tmp/config{file_num}.dill"
     file_num += 1
     client.copy_file(create_dill_file(data), file_path)
@@ -65,7 +63,7 @@ def start_process(host, script, data, *args):
     client.run_command(command)
 
 
-def start_servers(computation_graph, node_counts, modes, hosts):
+def start_servers(computation_graph, node_counts, modes, hosts, ssh_config):
     print(f"=== Logs are being written to {GLOBAL_LOG_FILE} ===")
     start_process(
         hosts[0],
@@ -73,6 +71,7 @@ def start_servers(computation_graph, node_counts, modes, hosts):
         computation_graph,
         modes,
         str(len(hosts) - 1),
+        ssh_config=ssh_config,
     )
     node_index = 1
     instantiated_ids = set()
@@ -88,6 +87,7 @@ def start_servers(computation_graph, node_counts, modes, hosts):
                     f"{script_dir}node.py",
                     node,
                     hosts[0],
+                    ssh_config=ssh_config,
                 )
                 node_index += 1
 
@@ -116,7 +116,7 @@ def get_obj_id_modes(computation_graph, modes):
 
 def run(computation_graph, hosts=None, config_file="config.txt"):
     config_path = os.path.join(os.path.dirname(__file__), config_file)
-    node_counts, modes, count = read_config(
+    node_counts, modes, count, ssh_config = read_config(
         config_path,
         compute_calling_class_counts(computation_graph),
     )
@@ -129,4 +129,5 @@ def run(computation_graph, hosts=None, config_file="config.txt"):
         node_counts,
         get_obj_id_modes(computation_graph, modes),
         hosts,
+        ssh_config,
     )

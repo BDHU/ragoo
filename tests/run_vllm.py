@@ -35,8 +35,7 @@ def gen_graph():
         temperature=0.7,
         top_p=0.95,
     )
-    llm = LLM(model="meta-llama/Llama-3.2-1B-Instruct")
-    llm = VLLM(llm=llm)
+    llm = VLLM(model="meta-llama/Llama-3.2-1B-Instruct")
     @ragoo.make
     def query_helper(self, query, n_results=1):
         return self.query(query_texts=query, n_results=n_results).get()["documents"][0][0]
@@ -56,4 +55,4 @@ if __name__ == "__main__":
     rag_calling = ragoo.get_rag(result)
     import orchestration.orchestrator as orchestrator
     workspace_dir = os.environ['WORKSPACE_DIR']
-    orchestrator.run(rag_calling, config_file=workspace_dir+"/tests/vllm_config.txt")
+    orchestrator.run(rag_calling, config_file=workspace_dir+"/tests/vllm_config.json")
