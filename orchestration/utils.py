@@ -1,6 +1,7 @@
 import dill
 
 SCHEDULER_PORT = 50051
+MODE_TYPES = ["replication", "partitioning"]
 
 
 def load_node_config(file_path):

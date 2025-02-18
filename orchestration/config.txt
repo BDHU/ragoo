@@ -1,4 +1,6 @@
 ChromaRetriever=1
+replication
 Augmenter=1
+replication
 GoogleGenerator=1
 partitioning

@@ -8,12 +8,15 @@ import sys
 import time
 import utils
 import random
+from collections import defaultdict
 
 
 class SchedulerFront(scheduler_pb2_grpc.SchedulerServicer):
     def __init__(self):
+        self.modes = json.loads(sys.argv[2])
         self.request_queue = Queue()
         self.id_to_servers = {}
+        self.partitions = defaultdict(list)
         self.num_requests = 0
 
     def RegisterServer(self, request, context):
@@ -37,11 +40,30 @@ class SchedulerFront(scheduler_pb2_grpc.SchedulerServicer):
 
     def RecvResponse(self, request, context):
         response = json.loads(request.payload)
-        self.request_queue.put(response)
+        node_id = response.get("node_id")
+        request_id = response.get("request_id")
+
         print(
-            f"[SCH] Received response for request {response.get('request_id')}",
+            f"[SCH] Received response for request {request_id} from node {node_id}",
             flush=True,
         )
+
+        if self.modes[node_id] == "partitioning":
+            key = (request_id, node_id)
+            self.partitions[key].append(response["output"])
+            if len(self.partitions[key]) == len(self.id_to_servers[node_id]):
+                response = json.dumps(
+                    {
+                        "request_id": request_id,
+                        "node_id": node_id,
+                        "output": self.partitions[key],  # TODO: Add joining logic
+                    }
+                )
+                self.request_queue.put(response)
+                del self.partitions[key]
+        else:
+            self.request_queue.put(response)
+
         return node_pb2.Response(payload="")
 
     def return_requests(self):
@@ -55,7 +77,6 @@ class Scheduler:
     def __init__(self):
         self.server, self.scheduler_frontend = launch_server()
         self.computation_graph = utils.load_node_config(sys.argv[1])
-        self.mode = sys.argv[2]
         num_servers = int(sys.argv[3])
 
         while (
@@ -133,7 +154,9 @@ class Scheduler:
             return [random.choice(servers)] if servers else []
         elif self.mode == "partitioning":
             return servers
-        return []
+        raise ValueError(
+            f"Invalid mode '{self.mode}' for node {node_id}. Expected 'replication' or 'partitioning'."
+        )
 
 
 def launch_server() -> Tuple[grpc.Server, SchedulerFront]:
