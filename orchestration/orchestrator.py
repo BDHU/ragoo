@@ -1,10 +1,10 @@
 import json
 import os
 import dill
+import shlex
 from pssh.clients import SSHClient
 from tempfile import NamedTemporaryFile
 from .utils import MODE_TYPES
-import shlex
 
 file_num = 0
 script_dir = os.path.abspath(os.path.dirname(__file__)) + "/"
@@ -12,15 +12,15 @@ output_dir = "/tmp/pssh_logs"
 os.makedirs(output_dir, exist_ok=True)
 GLOBAL_LOG_FILE = f"{output_dir}/orchestrator.log"
 
+
 def read_config(config_file_path, instance_counts):
     modes = {}
     node_counts = {}
     total_count = 0
 
     with open(config_file_path, "r") as file:
-        # lines = file.readlines()
         data = json.load(file)
-        
+
     ssh_config = data["ssh_config"]
     rag_info = data["RAG"]
     for r in rag_info:
@@ -46,7 +46,9 @@ def start_process(host, script, data, *args, **kwargs):
     global file_num
     if "ssh_config" in kwargs:
         ssh_config = kwargs["ssh_config"]
-        client = SSHClient(host, user=ssh_config["user"], password=ssh_config["password"])
+        client = SSHClient(
+            host, user=ssh_config["user"], password=ssh_config["password"]
+        )
     else:
         client = SSHClient(host)
     file_path = f"/tmp/config{file_num}.dill"
@@ -114,8 +116,10 @@ def get_obj_id_modes(computation_graph, modes):
     return shlex.quote(json.dumps(mode_dict).replace('"', '\\"'))
 
 
-def run(computation_graph, hosts=None, config_file="config.txt"):
-    config_path = os.path.join(os.path.dirname(__file__), config_file)
+def run(computation_graph, config_path, hosts=None):
+    if config_path is None:
+        raise ValueError("A configuration path must be provided")
+
     node_counts, modes, count, ssh_config = read_config(
         config_path,
         compute_calling_class_counts(computation_graph),

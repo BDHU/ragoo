@@ -55,4 +55,4 @@ if __name__ == "__main__":
     rag_calling = ragoo.get_rag(result)
     import orchestration.orchestrator as orchestrator
     workspace_dir = os.environ['WORKSPACE_DIR']
-    orchestrator.run(rag_calling, config_file=workspace_dir+"/tests/vllm_config.json")
+    orchestrator.run(rag_calling, config_file=workspace_dir + "/tests/vllm_config.json")

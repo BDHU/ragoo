@@ -62,4 +62,5 @@ result = google_gen(augmented_text)
 if __name__ == "__main__":
     rag_calling = ragoo.get_rag(result)
     import orchestration.orchestrator as orchestrator
-    orchestrator.run(rag_calling)
+    workspace_dir = os.environ['WORKSPACE_DIR']
+    orchestrator.run(rag_calling, config_path=workspace_dir + "/tests/reconstruct_graph_config.json")

@@ -4,11 +4,12 @@ import sys
 import os
 import importlib
 import inspect
+import utils
 from typing import Tuple
 from concurrent import futures
 from queue import Queue
 from protos import node_pb2, node_pb2_grpc, scheduler_pb2_grpc, scheduler_pb2
-import utils
+
 
 project_root = os.environ["WORKSPACE_DIR"]
 if project_root not in sys.path:

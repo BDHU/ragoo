@@ -1,13 +1,13 @@
 import json
 import grpc
-from typing import Tuple
-from queue import Queue
-from concurrent import futures
-from protos import scheduler_pb2_grpc, node_pb2_grpc, node_pb2
 import sys
 import time
 import utils
 import random
+from typing import Tuple
+from queue import Queue
+from concurrent import futures
+from protos import scheduler_pb2_grpc, node_pb2_grpc, node_pb2
 from collections import defaultdict
 
 
