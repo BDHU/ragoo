@@ -54,13 +54,10 @@ class Node:
     def register_server(self):
         with grpc.insecure_channel(self.scheduler_address) as channel:
             stub = scheduler_pb2_grpc.SchedulerStub(channel)
-            payload = json.dumps(
-                {"server_address": self.server_address, "node_id": self.node_id}
-            )
+            payload = json.dumps({"node_id": self.node_id})
             stub.RegisterServer(scheduler_pb2.Request(payload=payload))
             print(
                 f"[NODE] Registered with scheduler at {self.scheduler_address}",
-                flush=True,
             )
 
     def run(self):
