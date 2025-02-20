@@ -49,9 +49,9 @@ class Node:
     def __init__(self):
         self.scheduler_address = f"{sys.argv[2]}:{utils.SCHEDULER_PORT}"
         self.server, self.node_frontend, self.server_address = launch_server()
+        logging.info(f"[NODE {self.server_address}]: Server started. Scheduler address should be {self.scheduler_address}")
         self.initialize_component()
         self.register_server()
-        logging.info(f"[Node {self.server_address}]: server started")
 
     def initialize_component(self):
         parameters = utils.load_node_config(sys.argv[1])
@@ -67,9 +67,14 @@ class Node:
     def register_server(self):
         with grpc.insecure_channel(self.scheduler_address) as channel:
             stub = scheduler_pb2_grpc.SchedulerStub(channel)
-            payload = json.dumps({"node_id": self.node_id})
-            stub.RegisterServer(scheduler_pb2.Request(payload=payload))
-            logging.info(f"[NODE {self.server_address}] Registered with scheduler")
+            stub.RegisterServer(
+                scheduler_pb2.Request(
+                    payload=json.dumps(
+                        {"node_id": self.node_id, "address": self.server_address}
+                    )
+                )
+            )
+            logging.info(f"[NODE {self.server_address}]: Registered with scheduler")
 
     def run(self):
         while True:
@@ -101,6 +106,7 @@ class Node:
                 "request_id": request["request_id"],
                 "node_id": self.node_id,
                 "output": response,
+                "address": self.server_address,
             }
         )
 
@@ -114,7 +120,6 @@ def launch_server() -> Tuple[grpc.Server, NodeFront, str]:
     node_server = NodeFront()
     server, server_port = start_server(node_server)
     server_address = f"{utils.get_ip_address()}:{server_port}"
-    logging.info(f"[NODE] Node server started at {server_address}")
     return server, node_server, server_address
 
 

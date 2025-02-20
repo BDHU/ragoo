@@ -1,7 +1,8 @@
 import dill
 import socket
+import urllib.parse
 
-SCHEDULER_PORT = 50051
+SCHEDULER_PORT = 50055
 MODE_TYPES = ["replication", "partition"]
 
 
@@ -11,13 +12,6 @@ def load_node_config(file_path):
             return dill.load(file)
     except Exception as e:
         print(f"Error loading node config: {e}")
-
-
-def get_client_ip(context):
-    peer_info = context.peer()
-    if peer_info.startswith("ipv4:") or peer_info.startswith("ipv6:"):
-        return peer_info.split(":")[1]
-    return None
 
 
 def get_ip_address():
