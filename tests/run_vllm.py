@@ -55,4 +55,5 @@ if __name__ == "__main__":
     rag_calling = ragoo.get_rag(result)
     import orchestration.orchestrator as orchestrator
     workspace_dir = os.environ['WORKSPACE_DIR']
-    orchestrator.run(rag_calling, config_file=workspace_dir + "/tests/vllm_config.json")
+    server_cript = f"""source ~/miniconda3/etc/profile.d/conda.sh && conda activate ~/workspace/.conda_fluid && export WORKSPACE_DIR={os.environ['WORKSPACE_DIR']} && export GOOGLE_KEY={os.environ['GOOGLE_KEY']}"""
+    orchestrator.run(rag_calling, config_path=workspace_dir + "/tests/vllm_config.json", server_script=server_cript)

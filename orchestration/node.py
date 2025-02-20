@@ -15,6 +15,17 @@ project_root = os.environ["WORKSPACE_DIR"]
 if project_root not in sys.path:
     sys.path.insert(0, project_root)
 
+import logging
+output_dir = os.environ['WORKSPACE_DIR']
+SCHEDULER_LOG_FILENAME = f"{output_dir}/node.log"
+if os.path.exists(SCHEDULER_LOG_FILENAME):
+    os.remove(SCHEDULER_LOG_FILENAME)
+logging.basicConfig(
+    filename=SCHEDULER_LOG_FILENAME,
+    level=logging.INFO,
+    filemode='a',
+)
+
 from ragoo.core.graph import CallNode
 
 
@@ -39,6 +50,7 @@ class Node:
         self.server, self.node_frontend, self.server_address = launch_server()
         self.initialize_component()
         self.register_server()
+        logging.info(f"[Node {self.server_address}]: server started")
 
     def initialize_component(self):
         parameters = utils.load_node_config(sys.argv[1])
@@ -58,10 +70,8 @@ class Node:
                 {"server_address": self.server_address, "node_id": self.node_id}
             )
             stub.RegisterServer(scheduler_pb2.Request(payload=payload))
-            print(
-                f"[NODE] Registered with scheduler at {self.scheduler_address}",
-                flush=True,
-            )
+            logging.info(
+                f"[NODE {self.server_address}] Registered with scheduler")
 
     def run(self):
         while True:
@@ -85,6 +95,8 @@ class Node:
 
         if isinstance(response, CallNode):
             response = response.get()
+            
+        print(response)
 
         response_payload = json.dumps(
             {
@@ -94,7 +106,7 @@ class Node:
             }
         )
 
-        print("[NODE] RESPONSE:", response_payload, flush=True)
+        logging.info(f"[NODE {self.server_address}]: {response_payload}")
         with grpc.insecure_channel(self.scheduler_address) as channel:
             stub = scheduler_pb2_grpc.SchedulerStub(channel)
             stub.RecvResponse(scheduler_pb2.Request(payload=response_payload))
@@ -104,7 +116,7 @@ def launch_server() -> Tuple[grpc.Server, NodeFront, str]:
     node_server = NodeFront()
     server, server_port = start_server(node_server)
     server_address = f"{utils.get_ip_address()}:{server_port}"
-    print(f"[NODE] Node server started at {server_address}", flush=True)
+    logging.info(f"[NODE] Node server started at {server_address}")
     return server, node_server, server_address
 
 
