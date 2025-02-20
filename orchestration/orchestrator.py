@@ -35,7 +35,7 @@ def read_config(config_file_path, instance_counts):
         data = json.load(file)
 
     ssh_config = data["ssh_config"]
-    schd_addr = data["Schduler"]["address"]
+    schd_addr = data["Scheduler"]["address"]
     rag_info = data["RAG"]
     for r in rag_info:
         component = r["name"].strip()
