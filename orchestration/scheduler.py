@@ -24,7 +24,9 @@ logging.basicConfig(
 
 class SchedulerFront(scheduler_pb2_grpc.SchedulerServicer):
     def __init__(self):
+        logging.info("[SCH] Initializing SchedulerFront...")
         self.modes = json.loads(sys.argv[2].replace('\\"', '"'))
+        logging.info(f"[SCH] Modes: {self.modes}")
         self.request_queue = Queue()
         self.id_to_servers = {}
         self.partitions = defaultdict(list)
@@ -38,7 +40,7 @@ class SchedulerFront(scheduler_pb2_grpc.SchedulerServicer):
         if node_id not in self.id_to_servers:
             self.id_to_servers[node_id] = []
         self.id_to_servers[node_id].append(server_address)
-        logging.info(f"[SCH] Registered server {node_id} at {server_address}", flush=True)
+        logging.info(f"[SCH] Registered server {node_id} at {server_address}")
         return node_pb2.Response(payload="")
 
     def RunRAG(self, request, context):
@@ -46,7 +48,7 @@ class SchedulerFront(scheduler_pb2_grpc.SchedulerServicer):
         request_info = json.loads(request.payload)
         request_info["request_id"] = self.num_requests
         self.request_queue.put(request_info)
-        logging.info(f"[SCH] Received RAG request {self.num_requests}", flush=True)
+        logging.info(f"[SCH] Received RAG request {self.num_requests}")
         return node_pb2.Response(payload="")
 
     def RecvResponse(self, request, context):
@@ -56,7 +58,6 @@ class SchedulerFront(scheduler_pb2_grpc.SchedulerServicer):
 
         logging.info(
             f"[SCH] Received response for request {request_id} from node {node_id}",
-            flush=True,
         )
 
         if self.modes[node_id] == utils.MODE_TYPES[1]:
@@ -68,7 +69,7 @@ class SchedulerFront(scheduler_pb2_grpc.SchedulerServicer):
                     "node_id": node_id,
                     "output": str(self.partitions[key]),  # TODO: Add joining logic
                 }
-                logging.info(f"[SCH] PARTITION JOINED! NEW REQUEST {response}", flush=True)
+                logging.info(f"[SCH] PARTITION JOINED! NEW REQUEST {response}")
                 self.request_queue.put(response)
                 del self.partitions[key]
         else:
@@ -90,8 +91,6 @@ class Scheduler:
         self.computation_graph = utils.load_node_config(sys.argv[1])
         num_servers = int(sys.argv[3])
         
-        logging.info("[SCH] Waiting for all node servers to register...")
-
         while (
             sum(len(v) for v in self.scheduler_frontend.id_to_servers.values())
             < num_servers
@@ -107,7 +106,7 @@ class Scheduler:
         while True:
             requests = self.scheduler_frontend.return_requests()
             for request in requests:
-                logging.info("[SCH] REQUEST:", request, flush=True)
+                logging.info("[SCH] REQUEST:", request)
                 request_id = request["request_id"]
                 if request_id not in self.id_to_stage:
                     self.id_to_time[request_id] = time.time()
@@ -121,7 +120,6 @@ class Scheduler:
                     self.id_to_parameters[request_id] = total_time
                     logging.info(
                         f"[SCH] Finished request {request_id} in {total_time:.3f} seconds. Output: {request.get('output', 'N/A')}",
-                        flush=True,
                     )
                 else:
                     self.process(
@@ -154,7 +152,6 @@ class Scheduler:
         addresses = self.get_addresses(str(operation["calling_obj_id"]))
         logging.info(
             f"[SCH] Processing stage {self.id_to_stage[request_id]} for request {request_id} on addresses {addresses}",
-            flush=True,
         )
         for address in addresses:
             with grpc.insecure_channel(address) as channel:
@@ -163,7 +160,6 @@ class Scheduler:
                 stub.RecvRequest(node_pb2.Request(payload=request_payload))
                 logging.info(
                     f"[SCH] Sent request to {address} with payload: {request_payload}",
-                    flush=True,
                 )
 
     def get_addresses(self, node_id) -> list:
@@ -181,7 +177,7 @@ class Scheduler:
 def launch_server() -> Tuple[grpc.Server, SchedulerFront]:
     scheduler_server = SchedulerFront()
     server = start_server(scheduler_server)
-    logging.info(f"[SCH] Scheduler server started on port {utils.SCHEDULER_PORT}", flush=True)
+    logging.info(f"[SCH] Scheduler server started on port {utils.SCHEDULER_PORT}")
     return server, scheduler_server
 
 
