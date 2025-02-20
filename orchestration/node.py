@@ -15,6 +15,18 @@ project_root = os.environ["WORKSPACE_DIR"]
 if project_root not in sys.path:
     sys.path.insert(0, project_root)
 
+import logging
+
+output_dir = os.environ["WORKSPACE_DIR"]
+SCHEDULER_LOG_FILENAME = f"{output_dir}/node.log"
+if os.path.exists(SCHEDULER_LOG_FILENAME):
+    os.remove(SCHEDULER_LOG_FILENAME)
+logging.basicConfig(
+    filename=SCHEDULER_LOG_FILENAME,
+    level=logging.INFO,
+    filemode="a",
+)
+
 from ragoo.core.graph import CallNode
 
 
@@ -24,7 +36,7 @@ class NodeFront(node_pb2_grpc.NodeServicer):
 
     def RecvRequest(self, request, context):
         self.request_queue.put(request.payload)
-        return node_pb2.Response(payload=json.dumps({"status": "received"}))
+        return node_pb2.Response(payload="")
 
     def return_requests(self):
         requests = []
@@ -39,6 +51,7 @@ class Node:
         self.server, self.node_frontend, self.server_address = launch_server()
         self.initialize_component()
         self.register_server()
+        logging.info(f"[Node {self.server_address}]: server started")
 
     def initialize_component(self):
         parameters = utils.load_node_config(sys.argv[1])
@@ -56,9 +69,7 @@ class Node:
             stub = scheduler_pb2_grpc.SchedulerStub(channel)
             payload = json.dumps({"node_id": self.node_id})
             stub.RegisterServer(scheduler_pb2.Request(payload=payload))
-            print(
-                f"[NODE] Registered with scheduler at {self.scheduler_address}",
-            )
+            logging.info(f"[NODE {self.server_address}] Registered with scheduler")
 
     def run(self):
         while True:
@@ -83,6 +94,8 @@ class Node:
         if isinstance(response, CallNode):
             response = response.get()
 
+        print(response)
+
         response_payload = json.dumps(
             {
                 "request_id": request["request_id"],
@@ -91,7 +104,7 @@ class Node:
             }
         )
 
-        print("[NODE] RESPONSE:", response_payload, flush=True)
+        logging.info(f"[NODE {self.server_address}]: {response_payload}")
         with grpc.insecure_channel(self.scheduler_address) as channel:
             stub = scheduler_pb2_grpc.SchedulerStub(channel)
             stub.RecvResponse(scheduler_pb2.Request(payload=response_payload))
@@ -101,7 +114,7 @@ def launch_server() -> Tuple[grpc.Server, NodeFront, str]:
     node_server = NodeFront()
     server, server_port = start_server(node_server)
     server_address = f"{utils.get_ip_address()}:{server_port}"
-    print(f"[NODE] Node server started at {server_address}", flush=True)
+    logging.info(f"[NODE] Node server started at {server_address}")
     return server, node_server, server_address
 
 

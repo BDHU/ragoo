@@ -1,16 +1,27 @@
 import json
 import os
 import dill
-import shlex
 from pssh.clients import SSHClient
 from tempfile import NamedTemporaryFile
 from .utils import MODE_TYPES
+from collections import defaultdict
+import shlex
 
 file_num = 0
 script_dir = os.path.abspath(os.path.dirname(__file__)) + "/"
-output_dir = "/tmp/pssh_logs"
-os.makedirs(output_dir, exist_ok=True)
-GLOBAL_LOG_FILE = f"{output_dir}/orchestrator.log"
+
+import logging
+import os
+
+output_dir = os.environ["WORKSPACE_DIR"]
+ORCHESTRATOR_LOG_FILENAME = f"{output_dir}/orchestrator.log"
+if os.path.exists(ORCHESTRATOR_LOG_FILENAME):
+    os.remove(ORCHESTRATOR_LOG_FILENAME)
+logging.basicConfig(
+    filename=ORCHESTRATOR_LOG_FILENAME,
+    level=logging.INFO,
+    filemode="w",
+)
 
 
 def read_config(config_file_path, instance_counts):
@@ -51,22 +62,35 @@ def start_process(host, script, data, *args, **kwargs):
         )
     else:
         client = SSHClient(host)
+
+    if "server_script" in kwargs:
+        server_script = kwargs["server_script"].strip()
+
     file_path = f"/tmp/config{file_num}.dill"
     file_num += 1
     client.copy_file(create_dill_file(data), file_path)
 
-    command = (
-        f"nohup bash -c `export WORKSPACE_DIR=\"{os.environ['WORKSPACE_DIR']}\" && "
-        f"export GOOGLE_KEY=\"{os.environ['GOOGLE_KEY']}\" && "
-        f"PYTHONUNBUFFERED=1 python3 {script} {file_path} {' '.join(arg for arg in args)} "
-        f">> {GLOBAL_LOG_FILE} 2>&1` &"
-    )
-
-    client.run_command(command)
+    command = f"python3 {script} {file_path} {' '.join(arg for arg in args)} &"
+    if server_script:
+        command = server_script + " && " + command
+    logging.info(f"Running command: {command}")
+    client.run_command(command, use_pty=False)
 
 
-def start_servers(computation_graph, node_counts, modes, hosts, ssh_config):
-    print(f"=== Logs are being written to {GLOBAL_LOG_FILE} ===")
+def start_servers(
+    computation_graph, node_counts, modes, hosts, ssh_config, server_script=None
+):
+    """
+    Start the scheduler and nodes on the specified hosts.
+    Args:
+        computation_graph (list): The computation graph to be executed.
+        node_counts (dict): Dictionary mapping node types to their counts.
+        modes (dict): Dictionary mapping node types to their modes.
+        hosts (list): List of hostnames for the nodes.
+        ssh_config (dict): SSH configuration for connecting to the nodes.
+        server_script (str, optional): server setup script. Defaults to None.
+    """
+    print(f"=== Logs are being written to {ORCHESTRATOR_LOG_FILENAME} ===")
     start_process(
         hosts[0],
         f"{script_dir}scheduler.py",
@@ -74,6 +98,7 @@ def start_servers(computation_graph, node_counts, modes, hosts, ssh_config):
         modes,
         str(len(hosts) - 1),
         ssh_config=ssh_config,
+        server_script=server_script,
     )
     node_index = 1
     instantiated_ids = set()
@@ -90,13 +115,12 @@ def start_servers(computation_graph, node_counts, modes, hosts, ssh_config):
                     node,
                     hosts[0],
                     ssh_config=ssh_config,
+                    server_script=server_script,
                 )
                 node_index += 1
 
 
 def compute_calling_class_counts(computation_graph):
-    from collections import defaultdict
-
     calling_class_counts = defaultdict(int)
     instance_tracker = set()
     for node in computation_graph:
@@ -116,7 +140,15 @@ def get_obj_id_modes(computation_graph, modes):
     return shlex.quote(json.dumps(mode_dict).replace('"', '\\"'))
 
 
-def run(computation_graph, config_path, hosts=None):
+def run(computation_graph, config_path, hosts=None, server_script=None):
+    """
+    Run the orchestration process.
+    Args:
+        computation_graph (list): The computation graph to be executed.
+        config_path (str): Path to the RAG configuration file.
+        hosts (list, optional): List of hostnames for the nodes. Defaults to None.
+        server_script (str, optional): server setup script. Defaults to None.
+    """
     if config_path is None:
         raise ValueError("A configuration path must be provided")
 
@@ -134,4 +166,5 @@ def run(computation_graph, config_path, hosts=None):
         get_obj_id_modes(computation_graph, modes),
         hosts,
         ssh_config,
+        server_script=server_script,
     )
