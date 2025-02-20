@@ -4,6 +4,7 @@ import dill
 from pssh.clients import SSHClient
 from tempfile import NamedTemporaryFile
 from .utils import MODE_TYPES
+from collections import defaultdict
 import shlex
 
 file_num = 0
@@ -11,15 +12,17 @@ script_dir = os.path.abspath(os.path.dirname(__file__)) + "/"
 
 import logging
 import os
-output_dir = os.environ['WORKSPACE_DIR']
+
+output_dir = os.environ["WORKSPACE_DIR"]
 ORCHESTRATOR_LOG_FILENAME = f"{output_dir}/orchestrator.log"
 if os.path.exists(ORCHESTRATOR_LOG_FILENAME):
     os.remove(ORCHESTRATOR_LOG_FILENAME)
 logging.basicConfig(
     filename=ORCHESTRATOR_LOG_FILENAME,
     level=logging.INFO,
-    filemode='w',
+    filemode="w",
 )
+
 
 def read_config(config_file_path, instance_counts):
     modes = {}
@@ -27,9 +30,8 @@ def read_config(config_file_path, instance_counts):
     total_count = 0
 
     with open(config_file_path, "r") as file:
-        # lines = file.readlines()
         data = json.load(file)
-        
+
     ssh_config = data["ssh_config"]
     rag_info = data["RAG"]
     for r in rag_info:
@@ -55,13 +57,15 @@ def start_process(host, script, data, *args, **kwargs):
     global file_num
     if "ssh_config" in kwargs:
         ssh_config = kwargs["ssh_config"]
-        client = SSHClient(host, user=ssh_config["user"], password=ssh_config["password"])
+        client = SSHClient(
+            host, user=ssh_config["user"], password=ssh_config["password"]
+        )
     else:
         client = SSHClient(host)
-    
+
     if "server_script" in kwargs:
         server_script = kwargs["server_script"].strip()
-        
+
     file_path = f"/tmp/config{file_num}.dill"
     file_num += 1
     client.copy_file(create_dill_file(data), file_path)
@@ -71,9 +75,10 @@ def start_process(host, script, data, *args, **kwargs):
     )
 
     if server_script: command = server_script + " && " + command
+
     logging.info(f"Running command: {command}")
     client.run_command(command, use_pty=False)
-    
+
 
 def kill_processes(script, host, *args, **kwargs):
     if "ssh_config" in kwargs:
@@ -91,7 +96,9 @@ def kill_processes(script, host, *args, **kwargs):
     client.run_command(kill_command, use_pty=False)
 
 
-def start_servers(computation_graph, node_counts, modes, hosts, ssh_config, server_script=None):
+def start_servers(
+    computation_graph, node_counts, modes, hosts, ssh_config, server_script=None
+):
     """
     Start the scheduler and nodes on the specified hosts.
     Args:
@@ -135,8 +142,6 @@ def start_servers(computation_graph, node_counts, modes, hosts, ssh_config, serv
 
 
 def compute_calling_class_counts(computation_graph):
-    from collections import defaultdict
-
     calling_class_counts = defaultdict(int)
     instance_tracker = set()
     for node in computation_graph:
@@ -184,4 +189,3 @@ def run(computation_graph, config_path, hosts=None, server_script=None):
         ssh_config,
         server_script=server_script,
     )
-

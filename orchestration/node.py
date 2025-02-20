@@ -17,14 +17,15 @@ if project_root not in sys.path:
     sys.path.insert(0, project_root)
 
 import logging
-output_dir = os.environ['WORKSPACE_DIR']
+
+output_dir = os.environ["WORKSPACE_DIR"]
 SCHEDULER_LOG_FILENAME = f"{output_dir}/node.log"
 if os.path.exists(SCHEDULER_LOG_FILENAME):
     os.remove(SCHEDULER_LOG_FILENAME)
 logging.basicConfig(
     filename=SCHEDULER_LOG_FILENAME,
     level=logging.INFO,
-    filemode='a',
+    filemode="a",
 )
 
 from ragoo.core.graph import CallNode
@@ -36,7 +37,7 @@ class NodeFront(node_pb2_grpc.NodeServicer):
 
     def RecvRequest(self, request, context):
         self.request_queue.put(request.payload)
-        return node_pb2.Response(payload=json.dumps({"status": "received"}))
+        return node_pb2.Response(payload="")
 
     def return_requests(self):
         requests = []
@@ -49,9 +50,9 @@ class Node:
     def __init__(self):
         self.scheduler_address = f"{sys.argv[2]}:{utils.SCHEDULER_PORT}"
         self.server, self.node_frontend, self.server_address = launch_server()
+        logging.info(f"[NODE {self.server_address}]: Server started. Scheduler address should be {self.scheduler_address}")
         self.initialize_component()
         self.register_server()
-        logging.info(f"[Node {self.server_address}]: server started")
 
     def initialize_component(self):
         parameters = utils.load_node_config(sys.argv[1])
@@ -67,12 +68,14 @@ class Node:
     def register_server(self):
         with grpc.insecure_channel(self.scheduler_address) as channel:
             stub = scheduler_pb2_grpc.SchedulerStub(channel)
-            payload = json.dumps(
-                {"server_address": self.server_address, "node_id": self.node_id}
+            stub.RegisterServer(
+                scheduler_pb2.Request(
+                    payload=json.dumps(
+                        {"node_id": self.node_id, "address": self.server_address}
+                    )
+                )
             )
-            stub.RegisterServer(scheduler_pb2.Request(payload=payload))
-            logging.info(
-                f"[NODE {self.server_address}] Registered with scheduler")
+            logging.info(f"[NODE {self.server_address}]: Registered with scheduler")
 
     def run(self):
         while True:
@@ -96,7 +99,7 @@ class Node:
 
         if isinstance(response, CallNode):
             response = response.get()
-            
+
         print(response)
 
         response_payload = json.dumps(
@@ -104,6 +107,7 @@ class Node:
                 "request_id": request["request_id"],
                 "node_id": self.node_id,
                 "output": response,
+                "address": self.server_address,
             }
         )
 
@@ -117,7 +121,6 @@ def launch_server() -> Tuple[grpc.Server, NodeFront, str]:
     node_server = NodeFront()
     server, server_port = start_server(node_server)
     server_address = f"{utils.get_ip_address()}:{server_port}"
-    logging.info(f"[NODE] Node server started at {server_address}")
     return server, node_server, server_address
 
 
