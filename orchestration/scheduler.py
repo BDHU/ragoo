@@ -102,7 +102,6 @@ class Scheduler:
             sum(len(v) for v in self.scheduler_frontend.id_to_servers.values())
             < num_servers
         ):
-            logging.info("[SCH]: Waiting")
             time.sleep(1)
 
         logging.info("[SCH]: All node servers have registered...")

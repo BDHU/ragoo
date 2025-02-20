@@ -29,11 +29,13 @@ def read_config(config_file_path, instance_counts):
     modes = {}
     node_counts = {}
     total_count = 0
+    hosts = []
 
     with open(config_file_path, "r") as file:
         data = json.load(file)
 
     ssh_config = data["ssh_config"]
+    schd_addr = data["Schduler"]["address"]
     rag_info = data["RAG"]
     for r in rag_info:
         component = r["name"].strip()
@@ -42,10 +44,11 @@ def read_config(config_file_path, instance_counts):
         if mode not in MODE_TYPES:
             raise ValueError(f"Invalid mode type: {mode}")
         node_counts[component] = count
-        total_count += instance_counts[component] * node_counts[component]
+        total_count += instance_counts[component] * count
         modes[component] = mode
+        hosts.append(r["address"] * instance_counts[component] * count)
 
-    return node_counts, modes, total_count, ssh_config
+    return node_counts, modes, total_count, schd_addr, hosts, ssh_config
 
 
 def create_dill_file(data):
@@ -56,6 +59,7 @@ def create_dill_file(data):
 
 def start_process(host, script, data, *args, **kwargs):
     global file_num
+    logging.info(f"Starting process on host: {host}")
     if "ssh_config" in kwargs:
         ssh_config = kwargs["ssh_config"]
         client = SSHClient(
@@ -98,7 +102,7 @@ def kill_processes(script, host, *args, **kwargs):
 
 
 def start_servers(
-    computation_graph, node_counts, modes, hosts, ssh_config, server_script=None
+    computation_graph, node_counts, modes, schd_addr, hosts, ssh_config, server_script=None
 ):
     """
     Start the scheduler and nodes on the specified hosts.
@@ -111,17 +115,17 @@ def start_servers(
         server_script (str, optional): server setup script. Defaults to None.
     """
     print(f"=== Logs are being written to {ORCHESTRATOR_LOG_FILENAME} ===")
-    kill_processes("scheduler.py", hosts[0], ssh_config=ssh_config)
+    kill_processes("scheduler.py", schd_addr, ssh_config=ssh_config)
     start_process(
-        hosts[0],
+        schd_addr,
         f"{script_dir}scheduler.py",
         computation_graph,
         modes,
-        str(len(hosts) - 1),
+        str(len(hosts)),
         ssh_config=ssh_config,
         server_script=server_script,
     )
-    node_index = 1
+    node_index = 0
     instantiated_ids = set()
     for h in hosts: kill_processes("node.py", h, ssh_config=ssh_config)
     for node in computation_graph:
@@ -135,7 +139,7 @@ def start_servers(
                     hosts[node_index],
                     f"{script_dir}node.py",
                     node,
-                    hosts[0],
+                    schd_addr,
                     ssh_config=ssh_config,
                     server_script=server_script,
                 )
@@ -174,18 +178,19 @@ def run(computation_graph, config_path, hosts=None, server_script=None):
     if config_path is None:
         raise ValueError("A configuration path must be provided")
 
-    node_counts, modes, count, ssh_config = read_config(
+    node_counts, modes, count, schd_addr, hosts, ssh_config = read_config(
         config_path,
         compute_calling_class_counts(computation_graph),
     )
 
-    if not hosts:
-        hosts = ["localhost"] * (count + 1)  # +1 for scheduler
-
+    if len(hosts) <= 0:
+        raise ValueError("At least one node must be provided")
+    logging.info(f"all hosts: {hosts}")
     start_servers(
         computation_graph,
         node_counts,
         get_obj_id_modes(computation_graph, modes),
+        schd_addr,
         hosts,
         ssh_config,
         server_script=server_script,

@@ -1,22 +1,25 @@
 {
+    "Schduler": {
+        "address": "mew1"
+    },
     "RAG": [
         {
             "name": "ChromaRetriever",
             "num_instances": 1,
             "mode": "replication",
-            "address": "localhost"
+            "address": "mew2"
         },
         {
             "name": "Augmenter",
             "num_instances": 1,
             "mode": "replication",
-            "address": "localhost"
+            "address": "mew3"
         },
         {
             "name": "GoogleGenerator",
             "num_instances": 1,
             "mode": "replication",
-            "address": "localhost"
+            "address": "mew2"
         }
     ],
     "ssh_config": {
