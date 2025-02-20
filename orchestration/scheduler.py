@@ -22,12 +22,17 @@ logging.basicConfig(
     filemode='w',
 )
 
+import psutil
+
+
 class SchedulerFront(scheduler_pb2_grpc.SchedulerServicer):
     def __init__(self):
         logging.info("[SCH] Initializing SchedulerFront...")
+        logging.info(sys.argv[2].replace('\\"', '"'))
         self.modes = json.loads(sys.argv[2].replace('\\"', '"'))
         logging.info(f"[SCH] Modes: {self.modes}")
         self.request_queue = Queue()
+        logging.info("[SCH] Initializing request queue...")
         self.id_to_servers = {}
         self.partitions = defaultdict(list)
         self.num_requests = 0
@@ -91,6 +96,8 @@ class Scheduler:
         self.computation_graph = utils.load_node_config(sys.argv[1])
         num_servers = int(sys.argv[3])
         
+        logging.info("[SCH] Waiting for all node servers to register...")
+
         while (
             sum(len(v) for v in self.scheduler_frontend.id_to_servers.values())
             < num_servers
@@ -182,10 +189,13 @@ def launch_server() -> Tuple[grpc.Server, SchedulerFront]:
 
 
 def start_server(scheduler_server):
+    logging.info("[SCH] Starting gRPC server...")
     server = grpc.server(futures.ThreadPoolExecutor(max_workers=1))
     scheduler_pb2_grpc.add_SchedulerServicer_to_server(scheduler_server, server)
     server.add_insecure_port(f"[::]:{utils.SCHEDULER_PORT}")
+    logging.info("[SCH] Adding insecure port to server...")
     server.start()
+    logging.info("[SCH] Server started successfully!")
     return server
 
 

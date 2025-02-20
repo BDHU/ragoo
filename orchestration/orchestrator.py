@@ -69,10 +69,27 @@ def start_process(host, script, data, *args, **kwargs):
     command = (
         f"python3 {script} {file_path} {' '.join(arg for arg in args)} &"
     )
+
     if server_script: command = server_script + " && " + command
     logging.info(f"Running command: {command}")
     client.run_command(command, use_pty=False)
     
+
+def kill_processes(script, host, *args, **kwargs):
+    if "ssh_config" in kwargs:
+        ssh_config = kwargs["ssh_config"]
+        client = SSHClient(host, user=ssh_config["user"], password=ssh_config["password"])
+    else:
+        client = SSHClient(host)
+        
+    kill_command = f"""
+    keyword="{script}"
+    ps aux | grep "$keyword" | grep -v "grep" | awk '{{print $2}}' | xargs -r kill -9
+    """
+
+    logging.info(f"Killing process: {kill_command}")
+    client.run_command(kill_command, use_pty=False)
+
 
 def start_servers(computation_graph, node_counts, modes, hosts, ssh_config, server_script=None):
     """
@@ -86,6 +103,7 @@ def start_servers(computation_graph, node_counts, modes, hosts, ssh_config, serv
         server_script (str, optional): server setup script. Defaults to None.
     """
     print(f"=== Logs are being written to {ORCHESTRATOR_LOG_FILENAME} ===")
+    kill_processes("scheduler.py", hosts[0], ssh_config=ssh_config)
     start_process(
         hosts[0],
         f"{script_dir}scheduler.py",
@@ -97,6 +115,7 @@ def start_servers(computation_graph, node_counts, modes, hosts, ssh_config, serv
     )
     node_index = 1
     instantiated_ids = set()
+    for h in hosts: kill_processes("node.py", h, ssh_config=ssh_config)
     for node in computation_graph:
         node_type = node["calling_class"]
         obj_id = node["calling_obj_id"]
