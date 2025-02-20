@@ -1,15 +1,14 @@
 import sys, os
-import pprint
 import types
 
-from vllm import LLM, SamplingParams
+from vllm import SamplingParams
 
 sys.path.append(os.environ["WORKSPACE_DIR"])
 
 import chromadb.utils.embedding_functions as embedding_functions
 
 import ragoo
-from ragoo import GoogleGenerator, ChromaRetriever, Augmenter, VLLM
+from ragoo import ChromaRetriever, Augmenter, VLLM
 
 def gen_graph():
     google_ef = embedding_functions.GoogleGenerativeAiEmbeddingFunction(
@@ -55,5 +54,5 @@ if __name__ == "__main__":
     rag_calling = ragoo.get_rag(result)
     import orchestration.orchestrator as orchestrator
     workspace_dir = os.environ['WORKSPACE_DIR']
-    server_cript = f"""source ~/miniconda3/etc/profile.d/conda.sh && conda activate ~/workspace/.conda_fluid && export WORKSPACE_DIR={os.environ['WORKSPACE_DIR']} && export GOOGLE_KEY={os.environ['GOOGLE_KEY']}"""
-    orchestrator.run(rag_calling, config_path=workspace_dir + "/tests/vllm_config.json", server_script=server_cript)
+    server_script = f"""source ~/miniconda3/etc/profile.d/conda.sh && conda activate ~/workspace/.conda_fluid && export WORKSPACE_DIR={os.environ['WORKSPACE_DIR']} && export GOOGLE_KEY={os.environ['GOOGLE_KEY']}"""
+    orchestrator.run(rag_calling, config_path=workspace_dir + "/tests/vllm_config.json", server_script=server_script)
