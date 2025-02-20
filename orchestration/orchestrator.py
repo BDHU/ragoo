@@ -166,7 +166,7 @@ def get_obj_id_modes(computation_graph, modes):
     return shlex.quote(json.dumps(mode_dict).replace('"', '\\"'))
 
 
-def run(computation_graph, config_path, hosts=None, server_script=None):
+def run(computation_graph, config_path, server_script=None):
     """
     Run the orchestration process.
     Args:
