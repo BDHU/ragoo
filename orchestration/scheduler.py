@@ -2,8 +2,9 @@ import json
 import grpc
 import sys
 import time
-import utils
 import random
+import utils
+import load_balancer
 from typing import Tuple
 from queue import Queue
 from concurrent import futures
@@ -18,6 +19,7 @@ class SchedulerFront(scheduler_pb2_grpc.SchedulerServicer):
         self.id_to_servers = {}
         self.partitions = defaultdict(list)
         self.num_requests = 0
+        self.lb = load_balancer.LoadBalancer()
 
     def RegisterServer(self, request, context):
         node_info = json.loads(request.payload)
@@ -27,6 +29,7 @@ class SchedulerFront(scheduler_pb2_grpc.SchedulerServicer):
         if node_id not in self.id_to_servers:
             self.id_to_servers[node_id] = []
         self.id_to_servers[node_id].append(server_address)
+        self.lb.add_address(node_id=node_id, address=server_address)
         print(f"[SCH] Registered server {node_id} at {server_address}", flush=True)
         return node_pb2.Response(payload="")
 
@@ -156,7 +159,7 @@ class Scheduler:
         servers = self.scheduler_frontend.id_to_servers.get(node_id, [])
         mode = self.scheduler_frontend.modes[node_id]
         if mode == utils.MODE_TYPES[0]:
-            return [random.choice(servers)] if servers else []
+            return self.scheduler_frontend.lb.get_best_address()
         elif mode == utils.MODE_TYPES[1]:
             return servers
         raise ValueError(
