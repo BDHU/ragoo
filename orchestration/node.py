@@ -19,7 +19,8 @@ if project_root not in sys.path:
 import logging
 
 output_dir = os.environ["WORKSPACE_DIR"]
-SCHEDULER_LOG_FILENAME = f"{output_dir}/node.log"
+SCHEDULER_LOG_FILENAME = f"{output_dir}/log/node.log"
+os.makedirs(os.path.dirname(f"{output_dir}/log/"), exist_ok=True)
 if os.path.exists(SCHEDULER_LOG_FILENAME):
     os.remove(SCHEDULER_LOG_FILENAME)
 logging.basicConfig(

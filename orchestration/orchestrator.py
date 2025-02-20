@@ -14,7 +14,8 @@ import logging
 import os
 
 output_dir = os.environ["WORKSPACE_DIR"]
-ORCHESTRATOR_LOG_FILENAME = f"{output_dir}/orchestrator.log"
+ORCHESTRATOR_LOG_FILENAME = f"{output_dir}/log/orchestrator.log"
+os.makedirs(os.path.dirname(f"{output_dir}/log/"), exist_ok=True)
 if os.path.exists(ORCHESTRATOR_LOG_FILENAME):
     os.remove(ORCHESTRATOR_LOG_FILENAME)
 logging.basicConfig(

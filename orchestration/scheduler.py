@@ -14,7 +14,8 @@ import logging
 import os
 
 output_dir = os.environ["WORKSPACE_DIR"]
-SCHEDULER_LOG_FILENAME = f"{output_dir}/scheduler.log"
+SCHEDULER_LOG_FILENAME = f"{output_dir}/log/scheduler.log"
+os.makedirs(os.path.dirname(f"{output_dir}/log/"), exist_ok=True)
 if os.path.exists(SCHEDULER_LOG_FILENAME):
     os.remove(SCHEDULER_LOG_FILENAME)
 logging.basicConfig(
