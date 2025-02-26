@@ -13,3 +13,5 @@ accelerate
 transformers
 dill
 parallel-ssh
+qdrant-client
+h5py

@@ -9,6 +9,7 @@ import ragoo
 SUPPORTED_DATABASES = [
     "chroma",
     "postgres",
+    "qdrant",
 ]
 
 def is_database(backend: str):
@@ -17,12 +18,11 @@ def is_database(backend: str):
 class Retriever:
     def __init__(
         self,
-        backend=None,
         *args,
         **kwargs
     ):
-        self.backend = backend
-    
+        pass
+        
     def _init(
         self,
     ):
@@ -47,18 +47,14 @@ class ChromaRetriever(Retriever):
     """
     def __init__(
         self,
-        backend="chroma",
         *args,
         **kwargs
     ):
         self.init_params = {
-            "backend": backend,
             "args": args,
             "kwargs": kwargs,
         }
-        if backend != "chroma":
-            raise ValueError(f"ChromaRetriever only supports backend 'chroma'. Got {backend}")
-        super().__init__(backend=backend, *args, **kwargs)
+        super().__init__(*args, **kwargs)
         self._init(*args, **kwargs)
     
     def _init(
@@ -70,7 +66,6 @@ class ChromaRetriever(Retriever):
         metadata=None,
     ):
         import chromadb
-        # 1. create a collection
         self.client = chromadb.PersistentClient(path=path)
         if embedding_function is not None:
             self.collection = self.client.get_or_create_collection(collection_name, embedding_function=embedding_function, metadata=metadata)
@@ -91,18 +86,10 @@ class ChromaRetriever(Retriever):
 
     def add(
         self,
-        data: List[Any],
-        ids=None,
-        debug=False,
+        *args,
+        **kwargs
     ):
-        if ids is None:
-            ids = list(map(lambda tup: f"id{tup[0]}", enumerate(data)))
-        if debug: self.collection.add(documents=data, ids=ids)
-        else:
-            import contextlib, os
-            with open(os.devnull, 'w') as devnull:
-                with contextlib.redirect_stdout(devnull):
-                    self.collection.add(documents=data, ids=ids) 
+        self.collection.add(*args, **kwargs)
         
     # TODO: this function takes list as input, making it hard to detect Node parents
     @ragoo.make
@@ -175,18 +162,14 @@ class BingRetriever(Retriever):
     """
     def __init__(
         self,
-        backend="bing",
         *args,
         **kwargs
     ):
         self.init_params = {
-            "backend": backend,
             "args": args,
             "kwargs": kwargs,
         }
-        if backend != "bing":
-            raise ValueError(f"BingRetriever only supports backend 'bing'. Got {backend}")
-        super().__init__(backend=backend, *args, **kwargs)
+        super().__init__(*args, **kwargs)
         self._init(*args, **kwargs)
     
     def _init(
@@ -228,3 +211,74 @@ class BingRetriever(Retriever):
             code = exc.response.status_code
             print(f"Encountered {code} during search.")
             return None
+        
+class QdrantRetriever(Retriever):
+    """
+    A retriever class that uses the Qdrant backend for data retrieval.
+    """
+    def __init__(
+        self,
+        *args,
+        **kwargs
+    ):
+        self.init_params = {
+            "args": args,
+            "kwargs": kwargs,
+        }
+        super().__init__(*args, **kwargs)
+        self._init(*args, **kwargs)
+        
+    def _init(
+        self,
+        *args,
+        **kwargs,
+    ):
+        from qdrant_client import QdrantClient
+        self.client = QdrantClient(*args, **kwargs)
+        
+    def get_init_params(self):
+        return self.init_params
+    
+    def create_collection(
+        self,
+        *args,
+        **kwargs,
+    ):
+        self.client.create_collection(*args, **kwargs)
+        
+    def recreate_collection(
+        self,
+        *args,
+        **kwargs,
+    ):
+        self.client.recreate_collection(*args, **kwargs)
+
+    def upload_collection(
+        self,
+        *args,
+        **kwargs,
+    ):
+        self.client.upload_collection(*args, **kwargs)
+    
+    def collection_exists(
+        self,
+        *args,
+        **kwargs,
+    ):
+        return self.client.collection_exists(*args, **kwargs)
+    
+    @ragoo.make
+    def search(
+        self,
+        *args,
+        **kwargs,
+    ):
+        return self.client.search(*args, **kwargs)
+    
+    @ragoo.make
+    def search_batch(
+        self,
+        *args,
+        **kwargs,
+    ):
+        return self.client.search_batch(*args, **kwargs)
