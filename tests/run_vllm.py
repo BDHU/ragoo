@@ -25,7 +25,7 @@ def gen_graph():
         "Sushi is a Japanese dish of prepared vinegared rice.",
     ]
     data_ids = [f"doc_{i}" for i in range(len(passages))]
-    retriever.add(data=passages, ids=data_ids)
+    retriever.add(documents=passages, ids=data_ids)
 
     # build graph
     query = "In what country was Lost Gravity manufactured?"

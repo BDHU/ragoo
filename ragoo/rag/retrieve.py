@@ -90,7 +90,7 @@ class ChromaRetriever(Retriever):
         **kwargs
     ):
         self.collection.add(*args, **kwargs)
-        
+    
     # TODO: this function takes list as input, making it hard to detect Node parents
     @ragoo.make
     def query(
