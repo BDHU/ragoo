@@ -46,7 +46,7 @@ def read_config(config_file_path, instance_counts):
         node_counts[component] = count
         total_count += instance_counts[component] * count
         modes[component] = mode
-        hosts.append(r["address"] * instance_counts[component] * count)
+        hosts.extend([r["address"]] * (instance_counts[component] * count))
 
     return node_counts, modes, total_count, schd_addr, hosts, ssh_config
 
