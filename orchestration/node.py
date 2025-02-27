@@ -59,11 +59,17 @@ class Node:
         parameters = utils.load_node_config(sys.argv[1])
         module = importlib.import_module(parameters["calling_class_import_module"])
         RAGComponent = getattr(module, parameters["calling_class"])
-        self.rag_component = RAGComponent(
-            *parameters["calling_class_init_params"].pop("args", ()),
-            **parameters["calling_class_init_params"].pop("kwargs", {}),
-            **parameters["calling_class_init_params"],
-        )
+        logging.info(f"[NODE {self.server_address}]: Initializing component {RAGComponent}")
+        try:
+            self.rag_component = RAGComponent(
+                *parameters["calling_class_init_params"].pop("args", ()),
+                **parameters["calling_class_init_params"].pop("kwargs", {}),
+                **parameters["calling_class_init_params"],
+            )
+        except:
+            logging.exception(f"[NODE {self.server_address}]: Failed to initialize component {RAGComponent}")
+            raise Exception(f"Failed to initialize component {RAGComponent}")
+        logging.info(f"[NODE {self.server_address}]: Initialized component {self.rag_component}")
         self.node_id = str(parameters["calling_obj_id"])
 
     def register_server(self):
