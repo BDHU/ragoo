@@ -84,3 +84,34 @@ Currently, the graph capturing is executed eagerly, which means the structure of
 ## Seperate decorators for function and bound method
 
 Currently, we need two different decorators for `function` and `bound method`. This is due to that decorating class methods before the class object is initialized will result in the method being labeled as `function`. This makes it hard when we reverse the computational graph and want to derive what RAG component a node belongs to. Therefore, for `function`, we will use `ragoo.add`, and for `bound method`, we will use `ragoo.make` for now.
+
+
+## Fixing TQDM Issues in VLLM Over SSH
+
+### 1. Modify `safetensors_weights_iterator`
+- Navigate to `vllm/model_executor/model_loader/weight_utils.py`.
+- Locate the function `safetensors_weights_iterator`.
+- Insert the following line:
+    ```python
+    enable_tqdm = False  # INSERT THIS LINE
+    for st_file in weight_utils.tqdm
+    ```
+    
+### 2. Modify `capture_model` in `GPUModelRunnerBase`
+- Navigate to `vllm/worker/model_runner.py`.
+- Inside the class `GPUModelRunnerBase`, locate the function `capture_model`.
+- Find the comment:
+
+  ```python
+  # Only rank 0 should print progress bar during capture
+- Modify the `cudagraph_capture_sizes` lines as follows:
+
+  ```python
+  # Only rank 0 should print progress bar during capture
+  cudagraph_capture_sizes = (
+      self.vllm_config.compilation_config.cudagraph_capture_sizes
+      if model_runner.get_tensor_model_parallel_rank() == 0
+      else self.vllm_config.compilation_config.cudagraph_capture_sizes
+  )
+  for batch_size in cudagraph_capture_sizes:
+  ```
