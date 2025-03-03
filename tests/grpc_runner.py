@@ -14,7 +14,7 @@ if __name__ == "__main__":
         "parameters": [
             {
                 "args": [],
-                "kwargs": {"n_results": 2},
+                "kwargs": {"n_results": 3},
             },
             {
                 "args": [],
@@ -26,5 +26,5 @@ if __name__ == "__main__":
 
     channel = grpc.insecure_channel(f"localhost:{utils.SCHEDULER_PORT}")
     stub = scheduler_pb2_grpc.SchedulerStub(channel)
-    for _ in range(2):
+    for _ in range(20):
         stub.RunRAG(scheduler_pb2.Request(payload=json.dumps(params)))

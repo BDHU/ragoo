@@ -127,7 +127,7 @@ class Scheduler:
                     total_time = time.time() - self.id_to_time[request_id]
                     self.id_to_parameters[request_id] = total_time
                     logging.info(
-                        f"[SCH]: Finished request {request_id} in {total_time:.3f} seconds. Output: {request['output']}",
+                        f"[SCH]: Finished request {request_id} in {total_time:.4f} seconds. Output: {request['output']}",
                     )
                 else:
                     self.process(
@@ -185,7 +185,6 @@ class Scheduler:
 def launch_server() -> Tuple[grpc.Server, SchedulerFront]:
     scheduler_server = SchedulerFront()
     server = start_server(scheduler_server)
-    logging.info(f"[SCH]: Scheduler server started on port {utils.SCHEDULER_PORT}")
     return server, scheduler_server
 
 
@@ -196,7 +195,6 @@ def start_server(scheduler_server):
     server.add_insecure_port(f"[::]:{utils.SCHEDULER_PORT}")
     logging.info("[SCH] Adding insecure port to server...")
     server.start()
-    logging.info("[SCH] Server started successfully!")
     return server
 
 

@@ -1,4 +1,5 @@
 import json
+import time
 import grpc
 import sys
 import os
@@ -81,20 +82,23 @@ class Node:
                     )
                 )
             )
-            logging.info(f"[NODE {self.server_address}]: Registered with scheduler")
+            logging.info(f"[NODE {self.server_address}] ({self.rag_component}): Registered with scheduler")
 
     def run(self):
-        while True:
-            requests = self.node_frontend.return_requests()
-            for request in requests:
-                self.process(json.loads(request))
+        try:
+            while True:
+                requests = self.node_frontend.return_requests()
+                for request in requests:
+                    self.process(json.loads(request))
+        except Exception as e:
+            logging.exception(e)
 
     def process(self, request):
+        start = time.monotonic()
         module = importlib.import_module(request["func_module"])
         func = getattr(module, request["func_name"], None) or getattr(
             self.rag_component, request["func_name"], None
         )
-
         args = request.get("args", ())
         kwargs = request.get("kwargs", {})
 
@@ -117,11 +121,12 @@ class Node:
             }
         )
 
-        logging.info(f"[NODE {self.server_address}]: {response_payload}")
         with grpc.insecure_channel(self.scheduler_address) as channel:
             stub = scheduler_pb2_grpc.SchedulerStub(channel)
             stub.RecvResponse(scheduler_pb2.Request(payload=response_payload))
 
+        end = time.monotonic()
+        logging.info(f"[NODE {self.server_address} ({self.rag_component})]: Responded with {response_payload} in {(end - start):.4f} seconds.")
 
 def launch_server() -> Tuple[grpc.Server, NodeFront, str]:
     node_server = NodeFront()

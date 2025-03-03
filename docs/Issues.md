@@ -107,11 +107,11 @@ Currently, we need two different decorators for `function` and `bound method`. T
 - Modify the `cudagraph_capture_sizes` lines as follows:
 
   ```python
-  # Only rank 0 should print progress bar during capture
-  cudagraph_capture_sizes = (
-      self.vllm_config.compilation_config.cudagraph_capture_sizes
-      if model_runner.get_tensor_model_parallel_rank() == 0
-      else self.vllm_config.compilation_config.cudagraph_capture_sizes
-  )
-  for batch_size in cudagraph_capture_sizes:
+    # Only rank 0 should print progress bar during capture
+    cudagraph_capture_sizes = (
+        self.vllm_config.compilation_config.cudagraph_capture_sizes
+        if get_tensor_model_parallel_rank() == 0 
+        else self.vllm_config.compilation_config.cudagraph_capture_sizes
+    )
+    for batch_size in cudagraph_capture_sizes:
   ```

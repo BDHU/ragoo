@@ -9,8 +9,9 @@ from pathlib import Path
 from urllib.request import urlretrieve
 
 sys.path.append(os.environ['WORKSPACE_DIR'])
-import ragoo
+import ragoo, tests
 from ragoo import QdrantRetriever
+from tests.benchmark_utils import plot_results
 
 import h5py
 from qdrant_client import QdrantClient
@@ -112,5 +113,23 @@ client.upload_collection(
 
 if args.type == "batching":
     print("Running batching test")
-    sequential_test(client, collection_name, test_vectors, train_vectors, args)
-    batching_test(client, collection_name, test_vectors, train_vectors, args)
+    seq_latencies = sequential_test(client, collection_name, test_vectors, train_vectors, args)
+    batching_latencies = batching_test(client, collection_name, test_vectors, train_vectors, args)
+
+
+    x_values = sorted(seq_latencies.keys())
+
+    series_list = [
+        {"label": "Sequential Latency", "values": [seq_latencies[x] for x in x_values]},
+        {"label": "Batching Latency", "values": [batching_latencies[x] for x in x_values]},
+    ]
+
+    plot_results(
+        x_values=x_values,
+        series_list=series_list,
+        title="Latency Comparison: Sequential vs Batching",
+        x_label="Number of Requests / Batch Size",
+        y_label="Average Latency (s)",
+        filename="latency_comparison.png",
+        figsize=(10, 6)
+    )
