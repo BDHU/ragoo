@@ -4,7 +4,7 @@ from ragoo.utils import make, add
 from ragoo.rag.llm.vllm import VLLM
 from ragoo.rag.retrieve import ChromaRetriever, Retriever, BingRetriever, QdrantRetriever
 from ragoo.rag.generate import GoogleGenerator, HFGenerator
-from ragoo.rag.augmentor import Augmenter
+from ragoo.rag.augment import Augmenter
 
 __all__ = [
     "VLLM",

@@ -35,7 +35,7 @@ class Augmenter:
         *args: Any,
         **kwargs: Any
     ) -> Any:
-        raise NotImplementedError("__call__ method not implemented")
+        return self.format(*args, **kwargs)
     
     @ragoo.make
     def format(

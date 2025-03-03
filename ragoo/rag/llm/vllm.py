@@ -97,11 +97,23 @@ class VLLM(Generator):
     @make
     def generate(
         self,
-        *args,
-        **kwargs,
+        *args: Any,
+        **kwargs: Any,
     ):
         """
         Generate text from the vLLM model. All params forwarded to vllm.LLM.generate.
         """
         output = self.llm.generate(*args, **kwargs)
+        return output
+
+    @make
+    def chat(
+        self,
+        *args: Any,
+        **kwargs: Any,
+    ):
+        """
+        Chat with the vLLM model. All params forwarded to vllm.LLM.chat.
+        """
+        output = self.llm.chat(*args, **kwargs)
         return output

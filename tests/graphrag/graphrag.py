@@ -23,7 +23,7 @@ Extract the entities (nodes) and specify their type from the following text.
 Also extract the relationships between these nodes.
 
 Return the result as JSON using the following format:
-{{"nodes": [ {{"id": "0", "label": "entity type", "properties": {{"name": "entity name"}} }} ],
+{{"nodes": [ {{"idx": "0", "label": "entity type", "properties": {{"name": "entity name"}} }} ],
   "relationships": [{{"type": "RELATIONSHIP_TYPE", "start_node_id": "0", "end_node_id": "1", "properties": {{"details": "Relationship details"}} }}] }}
 
 Input text:
@@ -51,10 +51,10 @@ kg_builder_pdf = SimpleKGPipeline(
     from_pdf=True
 )
 
-pdf_file_paths = ['./data/pdf/test.pdf',]
+pdf_file_paths = ['./data/pdf/ToxipediaGreenhouseEffectArchive.pdf',]
 
 import asyncio
 for path in pdf_file_paths:
     print(f"Processing: {path}")
     result = asyncio.run( kg_builder_pdf.run_async(file_path=path) )
-    # print(f"Result: {pdf_result}")
+    print(f"Result: {result}")
