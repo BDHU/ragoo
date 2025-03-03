@@ -115,3 +115,15 @@ Currently, we need two different decorators for `function` and `bound method`. T
     )
     for batch_size in cudagraph_capture_sizes:
   ```
+
+## **vLLM and Declaring Functions**
+When we import functions, if `vLLM` is declared at a global scope, it gets **reinitialized**, leading to a **CUDA Out of Memory (OOM) error**.  
+
+Additionally, if we declare functions **inside another function**, we encounter errors because the way we are importing prevents them from being found.
+
+## **Solution**
+The correct approach is to follow the pattern used in `run_vllm.py`:
+1. **Declare all graph functions outside any method.**  
+2. **Initialize `vLLM` inside the method** instead of at the global scope.  
+
+This prevents unnecessary reinitialization and avoids import-related errors.

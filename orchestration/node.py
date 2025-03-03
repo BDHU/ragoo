@@ -10,7 +10,7 @@ from typing import Tuple
 from concurrent import futures
 from queue import Queue
 from protos import node_pb2, node_pb2_grpc, scheduler_pb2_grpc, scheduler_pb2
-
+from vllm import RequestOutput
 
 project_root = os.environ["WORKSPACE_DIR"]
 if project_root not in sys.path:
@@ -109,9 +109,10 @@ class Node:
 
         if isinstance(response, CallNode):
             response = response.get()
-
-        print(response)
-
+        
+        if isinstance(response, list) and isinstance(response[0], RequestOutput): # Does not work for batched requests
+            response = response[0].outputs[0].text
+    
         response_payload = json.dumps(
             {
                 "request_id": request["request_id"],
