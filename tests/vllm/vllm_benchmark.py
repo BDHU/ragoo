@@ -1,31 +1,26 @@
 import argparse
+import gc
 import sys
 import os
 import torch
-import time
-import matplotlib.pyplot as plt
 import json
 import gzip
 import random
+import csv
+
+from vllm import SamplingParams
 
 sys.path.append(os.environ["WORKSPACE_DIR"])
 
-import ragoo
+import ragoo, tests
 from ragoo import VLLM
+from tests.benchmark_utils import timer_decorator, plot_results
+
 
 # Utils
 
+sampling_params = SamplingParams(best_of=1, temperature=0.0, top_k=1, seed=42)
 
-def timer_decorator(func):
-    """Wraps a function call with a timer and returns (elapsed_time, result)."""
-
-    def wrapper(*args, **kwargs):
-        start_time = time.time()
-        result = func(*args, **kwargs)
-        end_time = time.time()
-        return end_time - start_time, result
-
-    return wrapper
 
 
 def extract_metrics(output):
@@ -42,60 +37,32 @@ def extract_metrics(output):
 
     ttft = first_token_time - arrival_time
     num_tokens = len(token_ids)
-    tpot = (
-        (finished_time - first_token_time) / (num_tokens - 1) if num_tokens > 1 else 0.0
-    )
+    tpot = ((finished_time - first_token_time) / (num_tokens - 1)
+            if num_tokens > 1 else 0.0)
     return ttft, tpot
 
-
-def warmup(llm):
-    print("Warming up the model...")
-    dummy_prompt = "This is a warm-up prompt to initialize everything."
-    _ = llm.generate(dummy_prompt).get()  # Single prompt
-    _ = llm.generate([dummy_prompt, dummy_prompt]).get()  # Small batch
-
-
 @timer_decorator
-def single_gen(llm, prompt):
-    return llm.generate(prompt).get()
+def single_gen(llm: VLLM, prompt):
+    return llm.generate(prompt, sampling_params).get()
 
 
-def plot_results(
-    x_values,
-    series_list,
-    title,
-    x_label,
-    y_label,
-    filename,
-    figsize=(8, 5),
-):
-    plt.figure(figsize=figsize)
-    for series in series_list:
-        plt.plot(
-            x_values, series["values"], marker="o", linestyle="-", label=series["label"]
-        )
-
-    plt.title(title)
-    plt.xlabel(x_label)
-    plt.ylabel(y_label)
-    plt.legend()
-    plt.grid(True)
-    plt.savefig(filename)
-    plt.show()
-
+def truncate_prompt(llm: VLLM, text, max_tokens):
+    tokenizer = llm.llm.get_tokenizer()
+    token_ids = tokenizer.encode(text, add_special_tokens=False)
+    trunc_ids = token_ids[:(max_tokens - 1)]
+    return tokenizer.decode(trunc_ids)
 
 # Batching Experiment
 
-
-def batch_experiment(llm, steps, queries, batch_incr=10):
-    warmup(llm)
+def batch_experiment(steps, queries, batch_incr=10):
+    llm = VLLM(model="meta-llama/Llama-3.2-1B-Instruct")
 
     @timer_decorator
-    def non_batched_query(prompts):
-        """Times the total generation of prompts one by one."""
+    def non_batched_query(llm: VLLM, prompts):
         outputs = []
         for prompt in prompts:
-            outputs.append(llm.generate(prompt).get())
+            result = llm.generate(prompt, sampling_params).get()
+            outputs.append(result)
         return outputs
 
     non_batched_ttft = []
@@ -113,7 +80,7 @@ def batch_experiment(llm, steps, queries, batch_incr=10):
 
         # Non-batched
         torch.cuda.empty_cache()
-        nb_query_time, nb_outputs = non_batched_query(prompt_subset)
+        nb_query_time, nb_outputs = non_batched_query(llm, prompt_subset)
         nb_ttft = 0.0
         nb_tpot = 0.0
         for out in nb_outputs:
@@ -149,12 +116,8 @@ def batch_experiment(llm, steps, queries, batch_incr=10):
         non_batched_throughput.append(nb_tp)
         batched_throughput.append(b_tp)
 
-        print(
-            f"Non-batched: Query time = {nb_query_time:.4f}s, Throughput = {nb_tp:.2f} prompts/s"
-        )
-        print(
-            f"Batched: Query time = {b_query_time:.4f}s, Throughput = {b_tp:.2f} prompts/s"
-        )
+        print(f"Non-batched: Query time = {nb_query_time:.4f}s, Throughput = {nb_tp:.2f} prompts/s")
+        print(f"Batched: Query time = {b_query_time:.4f}s, Throughput = {b_tp:.2f} prompts/s")
 
     plot_results(
         x_values=limits,
@@ -162,10 +125,10 @@ def batch_experiment(llm, steps, queries, batch_incr=10):
             {"label": "Non-Batched", "values": non_batched_throughput},
             {"label": "Batched", "values": batched_throughput},
         ],
-        title="Throughput Comparison (Non-batched vs Batched)",
+        title="vLLM Throughput Comparison (Non-batched vs Batched)",
         x_label="Number of Queries",
         y_label="Queries Per Second",
-        filename="throughput_comparison.png",
+        filename="vllm_batch_throughput_comparison.png",
     )
 
     plot_results(
@@ -174,10 +137,10 @@ def batch_experiment(llm, steps, queries, batch_incr=10):
             {"label": "Non-Batched", "values": non_batched_ttft},
             {"label": "Batched", "values": batched_ttft},
         ],
-        title="TTFT Comparison (Non-batched vs Batched)",
+        title="vLLM TTFT Comparison (Non-batched vs Batched)",
         x_label="Number of Queries",
         y_label="Time (seconds)",
-        filename="ttft_comparison.png",
+        filename="vllm_batch_ttft_comparison.png",
     )
 
     plot_results(
@@ -186,85 +149,78 @@ def batch_experiment(llm, steps, queries, batch_incr=10):
             {"label": "Non-Batched", "values": non_batched_tpot},
             {"label": "Batched", "values": batched_tpot},
         ],
-        title="TPOT Comparison (Non-batched vs Batched)",
+        title="vLLM TPOT Comparison (Non-batched vs Batched)",
         x_label="Number of Queries",
         y_label="Time (s/token)",
-        filename="tpot_comparison.png",
+        filename="vllm_batch_tpot_comparison.png",
     )
 
+# Context Length Experiment (Single Context Length Dump)
 
-# Context Length Experiment
-
-
-def load_c4_lines(c4_dir, max_lines=2000):
-    c4_files = [
-        os.path.join(c4_dir, f) for f in os.listdir(c4_dir) if f.endswith(".json.gz")
-    ]
-
-    lines = []
-    for fpath in c4_files:
-        with gzip.open(fpath, "rt", encoding="utf-8") as fin:
-            for line in fin:
-                if len(lines) >= max_lines:
-                    break
-                data = json.loads(line)
-                text = data.get("text", "")
-                if text.strip():
-                    lines.append(text.strip())
-        if len(lines) >= max_lines:
-            break
-    return lines
-
-
-def truncate_prompt(llm, text, max_tokens):
+def run_context_length_dump(articles, context_length, num_prompts, dump_file="context_length_results.csv"):
     """
-    Tokenizes `text` and truncates it to `max_tokens`.
-    Then detokenizes. This ensures we respect actual token counts.
+    Runs the experiment for a single context length and dumps the metrics to a CSV file.
+    Metrics: TTFT (time-to-first-token), TPOT (time-per-token), and total service time.
     """
-    tokenizer = llm.get_tokenizer()
-    token_ids = tokenizer.encode_tokens(text)
-    trunc_ids = token_ids[:max_tokens]
-    return tokenizer.decode_tokens(trunc_ids)
+    torch.cuda.empty_cache()
+    gc.collect()
 
+    llm = VLLM(
+        model="meta-llama/Llama-3.2-1B-Instruct",
+        max_model_len=context_length,
+        max_num_seqs=1
+    )
 
-def context_length_experiment(
-    llm,
-    lines,
-    min_context_length,
-    max_context_length,
-    step,
-    num_prompts,
-):
-    warmup(llm)
+    total_ttft = 0.0
+    total_tpot = 0.0
+    total_service_time = 0.0
 
-    context_lengths = range(min_context_length, max_context_length + 1, step)
+    sampled_articles = random.sample(articles, min(num_prompts, len(articles)))
+
+    for article in sampled_articles:
+        prompt = truncate_prompt(llm, article, context_length)
+        elapsed, output = single_gen(llm, prompt)
+        ttft, tpot = extract_metrics(output[0])
+        total_ttft += ttft
+        total_tpot += tpot
+        total_service_time += elapsed
+
+    avg_ttft = total_ttft / num_prompts
+    avg_tpot = total_tpot / num_prompts
+    throughput = num_prompts / total_service_time
+
+    print(f"Context Length={context_length}: avg TTFT={avg_ttft:.4f}s, avg TPOT={avg_tpot:.4f}s, throughput={throughput:.4f}s")
+
+    file_exists = os.path.isfile(dump_file)
+    with open(dump_file, "a", newline="") as csvfile:
+        fieldnames = ["context_length", "avg_ttft", "avg_tpot", "throughput"]
+        writer = csv.DictWriter(csvfile, fieldnames=fieldnames)
+        if not file_exists:
+            writer.writeheader()
+        writer.writerow({
+            "context_length": context_length,
+            "avg_ttft": avg_ttft,
+            "avg_tpot": avg_tpot,
+            "throughput": throughput
+        })
+    print(f"Results appended to {dump_file}")
+
+# Graph Mode: Read the dumped file and plot graphs for context length experiment
+
+def graph_context_length_results(dump_file="context_length_results.csv"):
+    context_lengths = []
     avg_ttft_values = []
     avg_tpot_values = []
-
-    for context_len in context_lengths:
-        total_ttft = 0.0
-        total_tpot = 0.0
-
-        # Randomly sample lines from loaded C4 data
-        sampled_lines = random.sample(lines, min(num_prompts, len(lines)))
-
-        for text_line in sampled_lines:
-            truncated_prompt = truncate_prompt(llm, text_line, context_len)
-            elapsed, output = single_gen(llm, truncated_prompt)
-            # output is typically a list with one RequestOutput
-            ttft, tpot = extract_metrics(output[0])
-            total_ttft += ttft
-            total_tpot += tpot
-
-        avg_ttft = total_ttft / num_prompts
-        avg_tpot = total_tpot / num_prompts
-
-        print(
-            f"Context Len={context_len}: avg TTFT={avg_ttft:.4f}s, avg TPOT={avg_tpot:.4f}s"
-        )
-        avg_ttft_values.append(avg_ttft)
-        avg_tpot_values.append(avg_tpot)
-
+    throughput = []
+    
+    with open(dump_file, "r") as csvfile:
+        reader = csv.DictReader(csvfile)
+        for row in reader:
+            context_lengths.append(int(row["context_length"]))
+            avg_ttft_values.append(float(row["avg_ttft"]))
+            avg_tpot_values.append(float(row["avg_tpot"]))
+            throughput.append(float(row["throughput"]))
+    
     plot_results(
         x_values=context_lengths,
         series_list=[{"label": "TTFT", "values": avg_ttft_values}],
@@ -283,35 +239,62 @@ def context_length_experiment(
         filename="context_length_tpot.png",
     )
 
+    plot_results(
+        x_values=context_lengths,
+        series_list=[{"label": "Total Time", "values": throughput}],
+        title="Throughput vs. Context Length",
+        x_label="Context Length (tokens)",
+        y_label="Queries per Second",
+        filename="context_length_throughput.png",
+    )
+
+# Load C4 Articles
+
+def load_c4_articles(c4_dir, max_articles):
+    articles = []
+    c4_files = [
+        os.path.join(c4_dir, fname)
+        for fname in os.listdir(c4_dir)
+        if fname.endswith(".json.gz")
+    ]
+
+    for fpath in c4_files:
+        with gzip.open(fpath, mode="rt", encoding="utf-8") as fin:
+            for line in fin:
+                try:
+                    data = json.loads(line)
+                    text = data.get("text", "").strip()
+                    if text:
+                        articles.append(text)
+                        if max_articles and len(articles) >= max_articles:
+                            return articles
+                except json.JSONDecodeError:
+                    continue
+    return articles
 
 # Runner
 
-
 def main():
     parser = argparse.ArgumentParser(description="vLLM Benchmark script")
-
     parser.add_argument(
         "--type",
         type=str,
-        help="Which experiment to run: batching or context_length",
-        choices=["batching", "context_length"],
+        help="Which experiment to run: batching, context_length, or graph",
+        choices=["batching", "context_length", "graph"],
         default="batching",
     )
-
     parser.add_argument(
         "--c4_dir",
         type=str,
         default="/home/luis/c4/realnewslike",
         help="Directory containing the C4 dataset files in .json.gz format.",
     )
-
     parser.add_argument(
-        "--max_c4_lines",
+        "--max_c4_articles",
         type=int,
         default=2000,
-        help="Maximum number of lines to load from C4 dataset.",
+        help="Maximum number of articles to load from C4 dataset.",
     )
-
     # Batching parameters
     parser.add_argument(
         "--steps",
@@ -325,64 +308,50 @@ def main():
         default=10,
         help="Increment for the batch size sweep (default=10).",
     )
-
-    # Context length parameters
+    # Context length parameters (for single-run context length experiment)
     parser.add_argument(
-        "--min_context_length",
+        "--context_length",
         type=int,
-        default=128,
-        help="Minimum context length to test in the experiment.",
-    )
-    parser.add_argument(
-        "--max_context_length",
-        type=int,
-        default=2048,
-        help="Maximum context length to test in the experiment.",
-    )
-    parser.add_argument(
-        "--context_step",
-        type=int,
-        default=256,
-        help="Step size for the context length sweep.",
+        default=1024,
+        help="Context length to test in the experiment (for context_length mode).",
     )
     parser.add_argument(
         "--context_num_prompts",
         type=int,
-        default=8,
-        help="How many random prompts to test at each context length.",
+        default=1000,
+        help="How many random prompts to test for context_length mode.",
+    )
+    # Dump file for context_length experiment
+    parser.add_argument(
+        "--dump_file",
+        type=str,
+        default="context_length_results.csv",
+        help="CSV file to dump context length experiment results.",
     )
 
     args = parser.parse_args()
-
-    llm = VLLM(model="meta-llama/Llama-3.2-1B-Instruct")
-
-    c4_lines = load_c4_lines(args.c4_dir, max_lines=args.max_c4_lines)
-    if not c4_lines:
-        print(f"Could not load any lines from {args.c4_dir}. Aborting.")
+    c4_articles = load_c4_articles(args.c4_dir, max_articles=args.max_c4_articles)
+    if not c4_articles:
+        print(f"Could not load any articles from {args.c4_dir}. Aborting.")
         return
 
     if args.type == "batching":
-        if len(c4_lines) < args.steps:
-            print(
-                f"Warning: requested up to {args.steps} lines, but only {len(c4_lines)} loaded."
-            )
+        if len(c4_articles) < args.steps:
+            print(f"Warning: requested up to {args.steps} articles, but only {len(c4_articles)} loaded.")
         batch_experiment(
-            llm=llm,
             steps=args.steps,
-            queries=c4_lines,
+            queries=c4_articles,
             batch_incr=args.batch_incr,
         )
-
     elif args.type == "context_length":
-        context_length_experiment(
-            llm=llm,
-            lines=c4_lines,
-            min_context_length=args.min_context_length,
-            max_context_length=args.max_context_length,
-            step=args.context_step,
+        run_context_length_dump(
+            articles=c4_articles,
+            context_length=args.context_length,
             num_prompts=args.context_num_prompts,
+            dump_file=args.dump_file,
         )
-
+    elif args.type == "graph":
+        graph_context_length_results(dump_file=args.dump_file)
 
 if __name__ == "__main__":
     main()
