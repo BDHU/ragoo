@@ -7,7 +7,7 @@ sys.path.append(os.environ["WORKSPACE_DIR"])
 
 import ragoo, tests
 from ragoo import ChromaRetriever
-from tests import benchmark_utils
+from tests.benchmarks import benchmark_utils
 
 def benchmark_chromadb(embedding_sizes, num_vectors, num_trials):
     chroma_client = ChromaRetriever()

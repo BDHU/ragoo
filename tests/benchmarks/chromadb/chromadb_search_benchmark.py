@@ -11,7 +11,7 @@ from urllib.request import urlretrieve
 sys.path.append(os.environ['WORKSPACE_DIR'])
 import ragoo, tests
 from ragoo import ChromaRetriever
-from tests.benchmark_utils import plot_results
+from tests.benchmarks.benchmark_utils import plot_results
 
 import h5py
 

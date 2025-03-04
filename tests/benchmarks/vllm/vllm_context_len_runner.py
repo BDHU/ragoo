@@ -8,7 +8,7 @@ from collections import defaultdict
 sys.path.append(os.environ["WORKSPACE_DIR"])
 
 import tests
-from tests import benchmark_utils
+from tests.benchmarks import benchmark_utils
 
 
 def run(context_len, num_articles, output_token_counts, dump_file):
@@ -63,7 +63,7 @@ def graph_context_length_results(folder, dump_file):
             {"label": f"TTFT (Output Tokens: {otc})", "values": [data[cl]["avg_ttft"].get(otc, None) for cl in context_lengths]}
             for otc in {otc for cl in data for otc in data[cl]["avg_ttft"]}
         ],
-        title="TTFT: Sequential vs. Batch (vLLM)",
+        title="TTFT: Context Length (vLLM)",
         x_label="Context Length (tokens)",
         y_label="Time (seconds)",
         filename=os.path.join(folder, "ttft_context_len_vllm.png"),
@@ -75,7 +75,7 @@ def graph_context_length_results(folder, dump_file):
             {"label": f"TPOT (Output Tokens: {otc})", "values": [data[cl]["avg_tpot"].get(otc, None) for cl in context_lengths]}
             for otc in {otc for cl in data for otc in data[cl]["avg_tpot"]}
         ],
-        title="TPOT: Sequential vs. Batch (vLLM)",
+        title="TPOT: Context Length (vLLM)",
         x_label="Context Length (tokens)",
         y_label="Time (seconds)",
         filename=os.path.join(folder, "tpot_context_len_vllm.png"),
@@ -87,7 +87,7 @@ def graph_context_length_results(folder, dump_file):
             {"label": f"Total Time (Output Tokens: {otc})", "values": [data[cl]["total_service_time"].get(otc, None) for cl in context_lengths]}
             for otc in {otc for cl in data for otc in data[cl]["total_service_time"]}
         ],
-        title="Total Service Time: Sequential vs. Batch (vLLM)",
+        title="Total Service Time: Context Length (vLLM)",
         x_label="Context Length (tokens)",
         y_label="Time (seconds)",
         filename=os.path.join(folder, "total_time_context_len_vllm.png"),

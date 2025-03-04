@@ -57,6 +57,9 @@ class SchedulerFront(scheduler_pb2_grpc.SchedulerServicer):
         logging.info(f"[SCH]: Received RAG request {request_id}: {request_info}")
         self.id_to_start_time[request_id] = time.monotonic()
         return node_pb2.Response(payload="")
+    
+    def GetRequestMetrics(self, request, context):
+        return node_pb2.Response(payload=json.dumps(self.id_to_total_time))
 
     def RecvResponse(self, request, context):
         response = json.loads(request.payload)

@@ -10,7 +10,7 @@ sys.path.append(os.environ["WORKSPACE_DIR"])
 
 import tests
 from vllm import LLM
-from tests import benchmark_utils
+from tests.benchmarks import benchmark_utils
 
 
 # Utils

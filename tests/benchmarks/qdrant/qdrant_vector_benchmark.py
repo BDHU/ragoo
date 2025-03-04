@@ -10,7 +10,7 @@ from qdrant_client.models import VectorParams, Distance, PointStruct
 sys.path.append(os.environ.get("WORKSPACE_DIR", ""))
 
 import tests
-from tests import benchmark_utils
+from tests.benchmarks import benchmark_utils
 
 def benchmark_qdrant(vector_sizes, num_vectors, num_trials, limit=5):
     client = QdrantClient(":memory:")
