@@ -57,7 +57,6 @@ def graph_context_length_results(folder, dump_file):
     
     context_lengths = sorted(data.keys())
     
-    # Plot TTFT
     benchmark_utils.plot_line_results(
         x_values=context_lengths,
         series_list=[
@@ -70,7 +69,6 @@ def graph_context_length_results(folder, dump_file):
         filename=os.path.join(folder, "ttft_context_len_vllm.png"),
     )
     
-    # Plot TPOT
     benchmark_utils.plot_line_results(
         x_values=context_lengths,
         series_list=[
@@ -83,7 +81,6 @@ def graph_context_length_results(folder, dump_file):
         filename=os.path.join(folder, "tpot_context_len_vllm.png"),
     )
     
-    # Plot Total Service Time
     benchmark_utils.plot_bar_results(
         x_values=context_lengths,
         series_list=[
