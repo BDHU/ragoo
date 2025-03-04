@@ -35,8 +35,7 @@ class SchedulerFront(scheduler_pb2_grpc.SchedulerServicer):
         self.lb = load_balancer.LoadBalancer()
         self.id_to_servers = defaultdict(list)
         self.partitions = defaultdict(list)
-        self.id_to_start_time = {}
-        self.id_to_total_time = {}
+        self.id_to_time = {}
         self.num_requests = 0
 
     def RegisterServer(self, request, context):
@@ -55,11 +54,11 @@ class SchedulerFront(scheduler_pb2_grpc.SchedulerServicer):
         request_info["request_id"] = request_id
         self.request_queue.put(request_info)
         logging.info(f"[SCH]: Received RAG request {request_id}: {request_info}")
-        self.id_to_start_time[request_id] = time.monotonic()
+        self.id_to_time[request_id] = {"start_time": time.monotonic(), "end_time": None}
         return node_pb2.Response(payload="")
     
     def GetRequestMetrics(self, request, context):
-        return node_pb2.Response(payload=json.dumps(self.id_to_total_time))
+        return node_pb2.Response(payload=json.dumps(self.id_to_time))
 
     def RecvResponse(self, request, context):
         response = json.loads(request.payload)
@@ -130,13 +129,11 @@ class Scheduler:
                 pipeline_stage = self.id_to_stage[request_id]
                 if pipeline_stage >= len(self.computation_graph):
                     end_time = time.monotonic()
-                    total_time = end_time - self.scheduler_frontend.id_to_start_time[request_id] 
-                    self.scheduler_frontend.id_to_total_time[request_id] = total_time
+                    self.scheduler_frontend.id_to_time[request_id]["start_time"] = end_time
+                    total_time = end_time - self.scheduler_frontend.id_to_time[request_id]["start_time"]
                     logging.info(
                         f"[SCH]: Finished request {request_id} in {total_time:.4f} seconds. Output: {request['output']}",
                     )
-                    if len(self.scheduler_frontend.id_to_total_time) >= self.scheduler_frontend.num_requests:
-                        logging.info("[SCH]: Total time for served requests", self.scheduler_frontend.id_to_total_time)
                 else:
                     self.process(
                         request_id,

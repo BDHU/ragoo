@@ -1,9 +1,5 @@
-import gzip
-import json
 import sys, os
 import types
-
-from vllm import SamplingParams
 
 # from vllm.model_executor.model_loader.weight_utils import safetensors_weights_iterator
 # from vllm.worker.model_runner import GPUModelRunnerBase
@@ -29,24 +25,17 @@ def gen_graph():
 
     augmenter = Augmenter()
 
-    passages = load_c4_articles("/home/luis/c4/realnewslike", 10)
+    passages = load_c4_articles("/home/luis/c4/realnewslike", 500)
     data_ids = [f"doc_{i}" for i in range(len(passages))]
     retriever.add(documents=passages, ids=data_ids)
 
     # build graph
-    query = "In what country was Lost Gravity manufactured?"
-
-    sampling_params = SamplingParams(
-        temperature=0.7,
-        top_p=0.95,
-    )
     llm = VLLM(model="meta-llama/Llama-3.2-1B-Instruct")
     retriever.query_helper = types.MethodType(query_helper, retriever)
-    retrieved_results = retriever.query_helper(query=query, n_results=1)
-    template = "Here is the retrieve context: {}."
-    augmented_text = augmenter.format(template, retrieved_results)
+    retrieved_results = retriever.query_helper()
+    augmented_text = augmenter.format(retrieved_results)
 
-    return llm.generate(augmented_text, sampling_params, use_tqdm=False)
+    return llm.generate(augmented_text)
 
 
 if __name__ == "__main__":
@@ -54,10 +43,9 @@ if __name__ == "__main__":
     rag_calling = ragoo.get_rag(result)
     import orchestration.orchestrator as orchestrator
 
-    workspace_dir = os.environ["WORKSPACE_DIR"]
     server_script = f"""export WORKSPACE_DIR={os.environ['WORKSPACE_DIR']} && export GOOGLE_KEY={os.environ['GOOGLE_KEY']}"""
     orchestrator.run(
         rag_calling,
-        config_path=workspace_dir + "/tests/vllm_config.json",
+        config_path=os.environ["WORKSPACE_DIR"] + "tests/benchmarks/node_experiments/multi_config.json",
         server_script=server_script,
     )
