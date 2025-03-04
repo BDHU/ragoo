@@ -129,7 +129,7 @@ class Scheduler:
                 pipeline_stage = self.id_to_stage[request_id]
                 if pipeline_stage >= len(self.computation_graph):
                     end_time = time.monotonic()
-                    self.scheduler_frontend.id_to_time[request_id]["start_time"] = end_time
+                    self.scheduler_frontend.id_to_time[request_id]["end_time"] = end_time
                     total_time = end_time - self.scheduler_frontend.id_to_time[request_id]["start_time"]
                     logging.info(
                         f"[SCH]: Finished request {request_id} in {total_time:.4f} seconds. Output: {request['output']}",

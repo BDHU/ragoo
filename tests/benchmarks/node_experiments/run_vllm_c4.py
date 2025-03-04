@@ -25,7 +25,7 @@ def gen_graph():
 
     augmenter = Augmenter()
 
-    passages = load_c4_articles("/home/luis/c4/realnewslike", 500)
+    passages = load_c4_articles("/home/luis/c4/realnewslike", 100)
     data_ids = [f"doc_{i}" for i in range(len(passages))]
     retriever.add(documents=passages, ids=data_ids)
 
@@ -43,9 +43,10 @@ if __name__ == "__main__":
     rag_calling = ragoo.get_rag(result)
     import orchestration.orchestrator as orchestrator
 
+    filename = "single_config"
     server_script = f"""export WORKSPACE_DIR={os.environ['WORKSPACE_DIR']} && export GOOGLE_KEY={os.environ['GOOGLE_KEY']}"""
     orchestrator.run(
         rag_calling,
-        config_path=os.environ["WORKSPACE_DIR"] + "tests/benchmarks/node_experiments/multi_config.json",
+        config_path=f"{os.environ['WORKSPACE_DIR']}/tests/benchmarks/node_experiments/{filename}.json",
         server_script=server_script,
     )
