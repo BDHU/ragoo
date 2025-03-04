@@ -10,7 +10,7 @@ from qdrant_client.models import VectorParams, Distance, PointStruct
 sys.path.append(os.environ.get("WORKSPACE_DIR", ""))
 
 import tests
-from tests.benchmark_utils import plot_results, timer_decorator
+from tests import benchmark_utils
 
 def benchmark_qdrant(vector_sizes, num_vectors, num_trials, limit=5):
     client = QdrantClient(":memory:")
@@ -46,7 +46,7 @@ def benchmark_qdrant(vector_sizes, num_vectors, num_trials, limit=5):
             query_vector = np.random.rand(vector_size).tolist()
 
 
-            @timer_decorator
+            @benchmark_utils.timer_decorator
             def search_query():
                 return client.search(
                     collection_name=collection_name,
@@ -79,13 +79,13 @@ if __name__ == "__main__":
 
     x_vals, avg_query_times = benchmark_qdrant(vector_sizes, args.num_vectors, args.trials)
 
-    plot_results(
+    benchmark_utils.plot_line_results(
         x_vals,
         [{"values": avg_query_times, "label": "Avg Query Time"}],
         title="Qdrant Query Performance",
-        x_label="Vector Dimension",
+        x_label="Embedding Size",
         y_label="Time (seconds)",
-        filename="qdrant_benchmark.png"
+        filename="qdrant_embedding_size_benchmark.png"
     )
 
     gc.collect()
