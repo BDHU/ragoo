@@ -107,11 +107,23 @@ Currently, we need two different decorators for `function` and `bound method`. T
 - Modify the `cudagraph_capture_sizes` lines as follows:
 
   ```python
-  # Only rank 0 should print progress bar during capture
-  cudagraph_capture_sizes = (
-      self.vllm_config.compilation_config.cudagraph_capture_sizes
-      if model_runner.get_tensor_model_parallel_rank() == 0
-      else self.vllm_config.compilation_config.cudagraph_capture_sizes
-  )
-  for batch_size in cudagraph_capture_sizes:
+    # Only rank 0 should print progress bar during capture
+    cudagraph_capture_sizes = (
+        self.vllm_config.compilation_config.cudagraph_capture_sizes
+        if get_tensor_model_parallel_rank() == 0 
+        else self.vllm_config.compilation_config.cudagraph_capture_sizes
+    )
+    for batch_size in cudagraph_capture_sizes:
   ```
+
+## **vLLM and Declaring Functions**
+When we import functions, if `vLLM` is declared at a global scope, it gets **reinitialized**, leading to a **CUDA Out of Memory (OOM) error**.  
+
+Additionally, if we declare functions **inside another function**, we encounter errors because the way we are importing prevents them from being found.
+
+## **Solution**
+The correct approach is to follow the pattern used in `run_vllm.py`:
+1. **Declare all graph functions outside any method.**  
+2. **Initialize `vLLM` inside the method** instead of at the global scope.  
+
+This prevents unnecessary reinitialization and avoids import-related errors.

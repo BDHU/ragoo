@@ -7,6 +7,7 @@ service Scheduler {
     rpc RecvResponse(Request) returns (Response) {}
     rpc RegisterServer(Request) returns (Response) {}
     rpc RunRAG(Request) returns (Response) {}
+    rpc GetRequestMetrics(Request) returns (Response) {}
 }
 
 message Request {

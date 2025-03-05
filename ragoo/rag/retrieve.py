@@ -74,6 +74,11 @@ class ChromaRetriever(Retriever):
 
     def get_init_params(self):
         return self.init_params
+    
+    def reset_or_create_collection(self, *args, **kwargs):
+        del self.collection
+        self.collection = self.client.get_or_create_collection(*args, **kwargs)
+        return self.collection
 
     def cleanup(
         self,

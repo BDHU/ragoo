@@ -49,8 +49,9 @@ def batching_test(client, collection_name, test_vectors, train_vectors, args):
     for batch_size in batch_sizes:
         start = time.monotonic()
         for i in range(args.num_passes):
-            client.query(query_embeddings=[random.uniform(0, 10) for _ in range(args.vector_size)] * batch_size,
-                         limit=[args.num_results] * args.vector_size).get()
+            test = [ [random.uniform(0, 10) for _ in range(args.vector_size)] for _ in range(batch_size)]
+            client.query(query_embeddings=[ [random.uniform(0, 10) for _ in range(args.vector_size)] for _ in range(batch_size)],
+                         n_results=args.num_results).get()
 
         elapsed = time.monotonic() - start
         avg_latency = elapsed / args.num_passes
@@ -74,7 +75,7 @@ collection_name = "glove-25-angular"
 # Load the glove-25-angular dataset from net
 # Download the dataset from http://ann-benchmarks.com/glove-25-angular.hdf5 manually
 # urlretrieve("http://ann-benchmarks.com/glove-25-angular.hdf5", file_path)
-file_path = os.environ['WORKSPACE_DIR'] + "/tests/chromadb/glove-25-angular.hdf5"
+file_path = os.environ['WORKSPACE_DIR'] + "/tests/benchmarks/chromadb/glove-25-angular.hdf5"
 
 data = h5py.File(file_path, "r", driver="stdio")
 train_vectors = [vector.tolist() for vector in data["train"]]
@@ -84,11 +85,9 @@ def split_into_batches(data, batch_size):
     for i in range(0, len(data), batch_size):
         yield data[i:i + batch_size]
 
-vector_store = ChromaRetriever()
-for embeddings_batch, ids_batch in zip(split_into_batches(train_vectors, 256), split_into_batches([f"id_{i}" for i in range(len(train_vectors))], 256)):
-    vector_store.add(embeddings=embeddings_batch, ids=ids_batch)
+vector_store = ChromaRetriever(path="./chroma_db")
 
 if args.type == "batching":
     print("Running batching test")
-    sequential_test(vector_store, collection_name, test_vectors, train_vectors, args)
+    # sequential_test(vector_store, collection_name, test_vectors, train_vectors, args)
     batching_test(vector_store, collection_name, test_vectors, train_vectors, args)

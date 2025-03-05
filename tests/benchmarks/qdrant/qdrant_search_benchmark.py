@@ -9,8 +9,9 @@ from pathlib import Path
 from urllib.request import urlretrieve
 
 sys.path.append(os.environ['WORKSPACE_DIR'])
-import ragoo
+import ragoo, tests
 from ragoo import QdrantRetriever
+from tests.benchmarks.benchmark_utils import plot_line_results
 
 import h5py
 from qdrant_client import QdrantClient
@@ -98,7 +99,7 @@ if not client.collection_exists(collection_name=collection_name):
 # Load the glove-25-angular dataset from net
 # Download the dataset from http://ann-benchmarks.com/glove-25-angular.hdf5 manually
 # urlretrieve("http://ann-benchmarks.com/glove-25-angular.hdf5", file_path)
-file_path = os.environ['WORKSPACE_DIR'] + "/tests/qdrant/glove-25-angular.hdf5"
+file_path = os.environ['WORKSPACE_DIR'] + "/tests/benchmarks/qdrant/glove-25-angular.hdf5"
 
 data = h5py.File(file_path, "r", driver="stdio")
 train_vectors = [vector.tolist() for vector in data["train"]]
@@ -112,5 +113,19 @@ client.upload_collection(
 
 if args.type == "batching":
     print("Running batching test")
-    sequential_test(client, collection_name, test_vectors, train_vectors, args)
-    batching_test(client, collection_name, test_vectors, train_vectors, args)
+    seq_latencies = sequential_test(client, collection_name, test_vectors, train_vectors, args)
+    batching_latencies = batching_test(client, collection_name, test_vectors, train_vectors, args)
+
+    x_values = sorted(seq_latencies.keys())
+    plot_line_results (
+        x_values=x_values,
+        series_list=[
+            {"label": "Sequential Latency", "values": [seq_latencies[x] for x in x_values]},
+            {"label": "Batching Latency", "values": [batching_latencies[x] for x in x_values]},
+        ],
+        title="Latency Comparison: Sequential vs Batching",
+        x_label="Number of Requests / Batch Size",
+        y_label="Average Latency (s)",
+        filename="latency_comparison.png",
+        figsize=(10, 6)
+    )
