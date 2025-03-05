@@ -11,7 +11,7 @@ from urllib.request import urlretrieve
 sys.path.append(os.environ['WORKSPACE_DIR'])
 import ragoo, tests
 from ragoo import ChromaRetriever
-from tests.benchmarks.benchmark_utils import plot_results
+from tests.benchmarks.benchmark_utils import plot_line_results
 
 import h5py
 
@@ -74,7 +74,8 @@ collection_name = "glove-25-angular"
 
 # Load the glove-25-angular dataset from net
 # Download the dataset from http://ann-benchmarks.com/glove-25-angular.hdf5 manually
-file_path = os.environ['WORKSPACE_DIR'] + "/tests/chromadb/glove-25-angular.hdf5"
+# urlretrieve("http://ann-benchmarks.com/glove-25-angular.hdf5", file_path)
+file_path = os.environ['WORKSPACE_DIR'] + "/tests/benchmarks/chromadb/glove-25-angular.hdf5"
 
 data = h5py.File(file_path, "r", driver="stdio")
 train_vectors = [vector.tolist() for vector in data["train"]]
@@ -94,15 +95,12 @@ if args.type == "batching":
     batching_latencies = batching_test(vector_store, collection_name, test_vectors, train_vectors, args)
 
     x_values = sorted(seq_latencies.keys())
-
-    series_list = [
-        {"label": "Sequential Latency", "values": [seq_latencies[x] for x in x_values]},
-        {"label": "Batching Latency", "values": [batching_latencies[x] for x in x_values]},
-    ]
-
-    plot_results(
+    plot_line_results(
         x_values=x_values,
-        series_list=series_list,
+        series_list=[
+            {"label": "Sequential Latency", "values": [seq_latencies[x] for x in x_values]},
+            {"label": "Batching Latency", "values": [batching_latencies[x] for x in x_values]},
+        ],
         title="Latency Comparison: Sequential vs Batching (ChromaDB)",
         x_label="Number of Requests / Batch Size",
         y_label="Average Latency (s)",

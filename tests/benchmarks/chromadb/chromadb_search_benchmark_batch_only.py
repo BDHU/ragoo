@@ -75,7 +75,7 @@ collection_name = "glove-25-angular"
 # Load the glove-25-angular dataset from net
 # Download the dataset from http://ann-benchmarks.com/glove-25-angular.hdf5 manually
 # urlretrieve("http://ann-benchmarks.com/glove-25-angular.hdf5", file_path)
-file_path = os.environ['WORKSPACE_DIR'] + "/tests/chromadb/glove-25-angular.hdf5"
+file_path = os.environ['WORKSPACE_DIR'] + "/tests/benchmarks/chromadb/glove-25-angular.hdf5"
 
 data = h5py.File(file_path, "r", driver="stdio")
 train_vectors = [vector.tolist() for vector in data["train"]]

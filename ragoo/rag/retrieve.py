@@ -1,4 +1,3 @@
-import gc
 from typing import List, Any
 import sys, os
 
@@ -76,10 +75,9 @@ class ChromaRetriever(Retriever):
     def get_init_params(self):
         return self.init_params
     
-    def get_or_create_collection(self, name, metadata=None):
+    def reset_or_create_collection(self, *args, **kwargs):
         del self.collection
-        gc.collect()
-        self.collection = self.client.get_or_create_collection(name, metadata=metadata)
+        self.collection = self.client.get_or_create_collection(*args, **kwargs)
         return self.collection
 
     def cleanup(

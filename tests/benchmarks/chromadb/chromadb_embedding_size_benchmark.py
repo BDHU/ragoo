@@ -9,7 +9,7 @@ import ragoo, tests
 from ragoo import ChromaRetriever
 from tests.benchmarks import benchmark_utils
 
-def benchmark_chromadb(embedding_sizes, num_vectors, num_trials):
+def benchmark_chromadb(embedding_sizes, num_embeddings, num_trials):
     chroma_client = ChromaRetriever()
 
     avg_query_times = []
@@ -17,10 +17,10 @@ def benchmark_chromadb(embedding_sizes, num_vectors, num_trials):
     for embedding_size in embedding_sizes:
         print(f"\nBenchmarking ChromaDB with embedding size {embedding_size} ({num_trials} trials)")
 
-        collection = chroma_client.get_or_create_collection(name=f"chroma_{embedding_size}")
+        collection = chroma_client.reset_or_create_collection(name=f"chroma_{embedding_size}")
 
-        vectors = np.random.rand(num_vectors, embedding_size).tolist()
-        ids = [str(i) for i in range(num_vectors)]
+        vectors = np.random.rand(num_embeddings, embedding_size).tolist()
+        ids = [str(i) for i in range(num_embeddings)]
         collection.add(ids=ids, embeddings=vectors)
 
         trial_query_times = []

@@ -11,11 +11,11 @@ from orchestration.protos import scheduler_pb2_grpc, scheduler_pb2
 from orchestration import utils
 
 if __name__ == "__main__":
-    batches = [2, 4, 8, 16, 32]
+    batches = [2, 4, 8, 16, 32, 64]
     articles = benchmark_utils.load_c4_articles("/home/luis/c4/realnewslike", sum(batches))
 
 
-    scheduler_ip = "192.168.0.4"
+    scheduler_ip = "localhost"
     channel = grpc.insecure_channel(f"{scheduler_ip}:{utils.SCHEDULER_PORT}")
     stub = scheduler_pb2_grpc.SchedulerStub(channel)
 

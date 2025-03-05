@@ -28,4 +28,3 @@ if __name__ == "__main__":
     stub = scheduler_pb2_grpc.SchedulerStub(channel)
     for _ in range(2):
         stub.RunRAG(scheduler_pb2.Request(payload=json.dumps(params)))
-    

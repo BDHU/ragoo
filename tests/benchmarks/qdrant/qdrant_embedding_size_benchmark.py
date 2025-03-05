@@ -87,5 +87,3 @@ if __name__ == "__main__":
         y_label="Time (seconds)",
         filename="qdrant_embedding_size_benchmark.png"
     )
-
-    gc.collect()
