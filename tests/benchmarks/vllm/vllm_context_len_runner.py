@@ -141,20 +141,20 @@ def graph_context_length_results(folder, dump_file):
         filename=os.path.join(folder, "tpot_context_len_vllm.png"),
     )
 
-    total_time_series = []
+    latency_series = []
     for otc in seq_output_tokens:
-        total_time_series.append(
+        latency_series.append(
             {
-                "label": f"Total Time (Seq, Output Tokens: {otc})",
+                "label": f"Latency (Seq, Output Tokens: {otc})",
                 "values": [
                     data[cl]["seq_time"].get(otc, None) for cl in context_lengths
                 ],
             }
         )
     for otc in batched_output_tokens:
-        total_time_series.append(
+        latency_series.append(
             {
-                "label": f"Total Time (Batched, Output Tokens: {otc})",
+                "label": f"Latency (Batched, Output Tokens: {otc})",
                 "values": [
                     data[cl]["batched_time"].get(otc, None) for cl in context_lengths
                 ],
@@ -162,11 +162,11 @@ def graph_context_length_results(folder, dump_file):
         )
     benchmark_utils.plot_bar_results(
         x_values=context_lengths,
-        series_list=total_time_series,
-        title="Total Service Time: Context Length (vLLM)",
+        series_list=latency_series,
+        title="Latency: Context Length (vLLM)",
         x_label="Context Length (tokens)",
         y_label="Time (seconds)",
-        filename=os.path.join(folder, "total_time_context_len_vllm.png"),
+        filename=os.path.join(folder, "latency_context_len_vllm.png"),
     )
 
 
