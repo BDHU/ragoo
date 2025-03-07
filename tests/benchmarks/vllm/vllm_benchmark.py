@@ -14,35 +14,8 @@ from tests.benchmarks import benchmark_utils
 
 
 # Utils
-
-
-def extract_metrics(output: RequestOutput):
-    """
-    TTFT = first_token_time - arrival_time
-    TPOT = (finished_time - first_token_time) / (num_tokens - 1),
-    """
-    metrics = output.metrics
-    arrival_time = metrics.arrival_time
-    first_token_time = metrics.first_token_time
-    finished_time = metrics.finished_time
-    num_tokens = len(output.outputs[0].token_ids) 
-    print("Num tokens", num_tokens)
-    ttft = first_token_time - arrival_time
-    tpot = (finished_time - first_token_time) / (num_tokens - 1)
-    return ttft, tpot
-
-
-@benchmark_utils.timer_decorator
-def timed_gen(llm: LLM, prompts, sampling_params):
-    return llm.generate(prompts, sampling_params, use_tqdm=False)
-
-
-# Batching Experiment
-
-
-def batch_experiment(min_batch, max_batch, prompts, output_token_count):
-    llm = LLM(model="meta-llama/Llama-3.2-1B-Instruct")
-    sampling_params = SamplingParams(
+def get_sampling_params(output_token_count):
+    return SamplingParams(
         best_of=1,
         temperature=0.0,
         top_k=1,
@@ -51,15 +24,85 @@ def batch_experiment(min_batch, max_batch, prompts, output_token_count):
         max_tokens=output_token_count,
     )
 
-    @benchmark_utils.timer_decorator
-    def sequential_queries(prompts):
-        return [
-            llm.generate(prompt, sampling_params, use_tqdm=False) for prompt in prompts
-        ]
+
+def batch_metrics(b_outputs: list[RequestOutput]):
+    arrival_time = b_outputs[0].metrics.arrival_time
+    first_token_time = b_outputs[0].metrics.first_token_time
+    finished_time = b_outputs[-1].metrics.finished_time
+
+    total_tokens = 0
+    for b_output in b_outputs:
+        total_tokens += len(b_output.outputs[0].token_ids)
+        metrics = b_output.metrics
+        if metrics.arrival_time < arrival_time:
+            raise Exception("[BATCH]: Found arrival time smaller than [0] index")
+        if metrics.finished_time > finished_time:
+            raise Exception("[BATCH]: Found finished_time time greater than [-1] index")
+
+    ttft = first_token_time - arrival_time
+    tpot = (finished_time - first_token_time) / (total_tokens - 1)
+    print(
+        f"[BATCH]: Based on our TTFT and TPOT we expect a latency of {(ttft + tpot * (total_tokens - 1)):.2f} seconds"
+    )
+    return ttft, tpot, finished_time - arrival_time
+
+
+def seq_metrics(
+    seq_outputs: list[list[RequestOutput]],
+):  # Each inner list is of length 1
+    arrival_time = seq_outputs[0][0].metrics.arrival_time
+    first_token_time = seq_outputs[0][0].metrics.first_token_time
+    finished_time = seq_outputs[-1][0].metrics.finished_time
+
+    def extract_ttft(output: RequestOutput):
+        metrics = output.metrics
+        if metrics.arrival_time < arrival_time:
+            raise Exception("[SEQ]: Found arrival time smaller than [0] index")
+        if metrics.first_token_time < first_token_time:
+            raise Exception("[SEQ]: Found first token time smaller than [0] index")
+        if metrics.finished_time > finished_time:
+            raise Exception("[SEQ]: Found finished time greater than [-1] index")
+
+        ttft = metrics.first_token_time - arrival_time
+        return ttft, len(output.outputs[0].token_ids)
+
+    results = [extract_ttft(output[0]) for output in seq_outputs]
+    batch_size = len(seq_outputs)
+    total_ttft, total_tokens = map(sum, zip(*results))
+    avg_ttft = total_ttft / batch_size
+    tpot = (finished_time - first_token_time) / (total_tokens - 1)
+
+    print(
+        f"[SEQ]: Based on our TTFT and TPOT we expect a latency of {(avg_ttft + tpot * (total_tokens - 1)):.2f} seconds"
+    )
+
+    return (
+        avg_ttft,
+        tpot,
+        finished_time - arrival_time,
+    )  # Average TTFT, Average TPOT, Latency
+
+
+@benchmark_utils.timer_decorator
+def batched_gen(llm: LLM, prompts, sampling_params):
+    return llm.generate(prompts, sampling_params, use_tqdm=False)
+
+
+@benchmark_utils.timer_decorator
+def seq_gen(llm: LLM, prompts, sampling_params):
+    return [llm.generate(prompt, sampling_params, use_tqdm=False) for prompt in prompts]
+
+
+# Batching Experiment
+
+
+def batch_experiment(min_batch, max_batch, prompts, output_token_count):
+    llm = LLM(model="meta-llama/Llama-3.2-1B-Instruct")
+    sampling_params = get_sampling_params(output_token_count=output_token_count)
 
     seq_tpots, b_tpots = [], []
     seq_ttfts, b_ttfts = [], []
-    seq_query_times, b_query_times = [], []
+    seq_latencies, b_latencies = [], []
 
     batch_sizes = []
     current_batch = min_batch
@@ -73,34 +116,25 @@ def batch_experiment(min_batch, max_batch, prompts, output_token_count):
 
         # Sequential processing.
         torch.cuda.empty_cache()
-        seq_query_time, seq_outputs = sequential_queries(prompt_subset)
-        total_ttft, total_tpot = 0.0, 0.0
-        for out in seq_outputs:
-            ttft, tpot = extract_metrics(out[0])
-            total_ttft += ttft
-            total_tpot += tpot
+        seq_elapsed, seq_outputs = seq_gen(llm, prompt_subset, sampling_params)
+        seq_ttft, seq_tpot, seq_latency = seq_metrics(seq_outputs=seq_outputs)
+        print(
+            f"[SEQ]: Sanity Check - vLLM recorded latency = {seq_latency:.2f} seconds; manually measured latency = {seq_elapsed:.2f} seconds"
+        )
+        seq_latencies.append(seq_latency)
+        seq_tpots.append(seq_tpot)
+        seq_ttfts.append(seq_ttft)
 
         # Batched processing.
         torch.cuda.empty_cache()
-        b_query_time, b_outputs = timed_gen(llm, prompt_subset, sampling_params)
-
-        min_arrival_time = float("inf")
-        max_finish_time = float("-inf")
-        total_tokens = 0
-        first_token_time = b_outputs[0].metrics.first_token_time
-
-        for b_output in b_outputs:
-            metrics = b_output.metrics
-            min_arrival_time = min(min_arrival_time, metrics.arrival_time)
-            max_finish_time = max(max_finish_time, metrics.finished_time)
-            total_tokens += len(b_output.outputs[0].token_ids)
-
-        seq_ttfts.append(total_ttft / batch_size)
-        b_ttfts.append(first_token_time - min_arrival_time)
-        seq_tpots.append(total_tpot / batch_size)
-        b_tpots.append((max_finish_time - first_token_time) / (total_tokens - 1))
-        seq_query_times.append(seq_query_time)
-        b_query_times.append(b_query_time)
+        b_elapsed, b_outputs = batched_gen(llm, prompt_subset, sampling_params)
+        b_ttft, b_tpot, b_latency = batch_metrics(b_outputs=b_outputs)
+        print(
+            f"[BATCH]: Sanity Check - vLLM recorded latency = {b_latency:.2f} seconds; manually measured latency = {b_elapsed:.2f} seconds"
+        )
+        b_latencies.append(b_latency)
+        b_tpots.append(b_tpot)
+        b_ttfts.append(b_ttft)
 
     folder = "batch_benchmark_plots"
     os.makedirs(folder, exist_ok=True)
@@ -108,13 +142,13 @@ def batch_experiment(min_batch, max_batch, prompts, output_token_count):
     benchmark_utils.plot_bar_results(
         x_values=batch_sizes,
         series_list=[
-            {"label": "Sequential", "values": seq_query_times},
-            {"label": "Batched", "values": b_query_times},
+            {"label": "Sequential", "values": seq_latencies},
+            {"label": "Batched", "values": b_latencies},
         ],
-        title="Query Time: Sequential vs. Batch (vLLM)",
+        title="Latency: Sequential vs. Batch (vLLM)",
         x_label="Number of Prompts",
         y_label="Time (seconds)",
-        filename=os.path.join(folder, "query_time_seq_batch_vllm.png"),
+        filename=os.path.join(folder, "latency_seq_batch_vllm.png"),
     )
 
     benchmark_utils.plot_line_results(
@@ -160,39 +194,55 @@ def run_context_length_dump(
     context_length,
     dump_file,
 ):
-    sampling_params = SamplingParams(
-        best_of=1,
-        temperature=0.0,
-        top_k=1,
-        seed=42,
-        min_tokens=output_token_count,
-        max_tokens=output_token_count,
+    sampling_params = get_sampling_params(output_token_count=output_token_count)
+    prompts = [
+        adjust_prompt_length(llm, article, context_length - output_token_count)
+        for article in articles
+    ]
+
+    # Sequential processing.
+    torch.cuda.empty_cache()
+    seq_elapsed, seq_outputs = seq_gen(llm, prompts, sampling_params)
+    seq_ttft, seq_tpot, seq_latency = seq_metrics(seq_outputs=seq_outputs)
+    print(
+        f"[SEQ] Sanity Check: vLLM recorded latency = {seq_latency:.2f} seconds; manually measured latency = {seq_elapsed:.2f} seconds"
     )
 
-    total_ttft = total_tpot = total_service_time = 0.0
-
-    for article in articles:
-        prompt = adjust_prompt_length(llm, article, context_length - output_token_count)
-        elapsed, output = timed_gen(llm, prompt, sampling_params)
-        ttft, tpot = extract_metrics(output[0])
-        total_ttft += ttft
-        total_tpot += tpot
-        total_service_time += elapsed
+    # Batched processing.
+    torch.cuda.empty_cache()
+    b_elapsed, b_outputs = batched_gen(llm, prompts, sampling_params)
+    b_ttft, b_tpot, b_latency = batch_metrics(b_outputs=b_outputs)
+    print(
+        f"[BATCH] Sanity Check: vLLM recorded latency = {b_latency:.2f} seconds; manually measured latency = {b_elapsed:.2f} seconds"
+    )
 
     file_exists = os.path.isfile(dump_file)
     with open(dump_file, "a", newline="") as csvfile:
-        fieldnames = ["context_length", "output_token_count", "avg_ttft", "avg_tpot", "total_service_time"]
-        writer = csv.DictWriter(csvfile, fieldnames=fieldnames)
+        writer = csv.DictWriter(
+            csvfile,
+            fieldnames=[
+                "context_length",
+                "output_token_count",
+                "seq_avg_ttft",
+                "seq_avg_tpot",
+                "seq_latency",
+                "batched_ttft",
+                "batched_tpot",
+                "batched_latency",
+            ],
+        )
         if not file_exists:
             writer.writeheader()
-        num_articles = len(articles)
         writer.writerow(
             {
                 "context_length": context_length,
                 "output_token_count": output_token_count,
-                "avg_ttft": total_ttft / num_articles,
-                "avg_tpot": total_tpot / num_articles,
-                "total_service_time": total_service_time,
+                "seq_avg_ttft": seq_ttft,
+                "seq_avg_tpot": seq_tpot,
+                "seq_latency": seq_latency,
+                "batched_ttft": b_ttft,
+                "batched_tpot": b_tpot,
+                "batched_latency": b_latency,
             }
         )
     print(f"Results appended to {dump_file}")
