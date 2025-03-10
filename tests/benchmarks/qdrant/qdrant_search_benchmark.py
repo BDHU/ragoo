@@ -8,7 +8,7 @@ import random
 from pathlib import Path
 from urllib.request import urlretrieve
 
-sys.path.append(os.environ['WORKSPACE_DIR'])
+sys.path.append(os.environ["WORKSPACE_DIR"])
 import ragoo, tests
 from ragoo import QdrantRetriever
 from tests.benchmarks.benchmark_utils import plot_line_results
@@ -23,14 +23,17 @@ max_requests = 65
 
 def reset(client, collection_name, train_vectors, args):
     client.recreate_collection(
-            collection_name=collection_name,
-            vectors_config=VectorParams(size=args.vector_size, distance=Distance.COSINE, on_disk=True),
+        collection_name=collection_name,
+        vectors_config=VectorParams(
+            size=args.vector_size, distance=Distance.COSINE, on_disk=True
+        ),
     )
     client.upload_collection(
         collection_name=collection_name,
         vectors=train_vectors,
         batch_size=128,
     )
+
 
 def sequential_test(client, collection_name, test_vectors, train_vectors, args):
     """Test the sequential search functionality of the Qdrant client"""
@@ -44,7 +47,11 @@ def sequential_test(client, collection_name, test_vectors, train_vectors, args):
             # for vector in test_vectors[:seq_size]:
             for i in range(seq_size):
                 vector = [random.uniform(0, 10) for _ in range(args.vector_size)]
-                client.search(collection_name=collection_name, query_vector=vector, limit=args.num_results).get()
+                client.search(
+                    collection_name=collection_name,
+                    query_vector=vector,
+                    limit=args.num_results,
+                ).get()
         elapsed = time.monotonic() - start
         avg_latency = elapsed / args.num_passes
         seq_latencies[seq_size] = avg_latency
@@ -62,14 +69,16 @@ def batching_test(client, collection_name, test_vectors, train_vectors, args):
         reset(client, collection_name, train_vectors, args)
         start = time.monotonic()
         for i in range(args.num_passes):
-            client.search_batch(collection_name=collection_name,
-                            requests=[
-                                SearchRequest(
-                                    vector=[random.uniform(0, 10) for _ in range(args.vector_size)],
-                                    limit=args.num_results,
-                                )
-                            for i in range(batch_size)
-                        ]).get()
+            client.search_batch(
+                collection_name=collection_name,
+                requests=[
+                    SearchRequest(
+                        vector=[random.uniform(0, 10) for _ in range(args.vector_size)],
+                        limit=args.num_results,
+                    )
+                    for i in range(batch_size)
+                ],
+            ).get()
         elapsed = time.monotonic() - start
         avg_latency = elapsed / args.num_passes
         batching_latencies[batch_size] = avg_latency
@@ -79,10 +88,27 @@ def batching_test(client, collection_name, test_vectors, train_vectors, args):
 
 
 parser = argparse.ArgumentParser(description="Qrant Benchmark script")
-parser.add_argument("--type", type=str, help="testing type, default to batching", default="batching", choices= ["batching"], required=False)
-parser.add_argument("--num_passes", type=int, help="number of passes to run", default=10, required=False)
-parser.add_argument("--num_results", type=int, help="number of results to return", default=10, required=False)
-parser.add_argument("--vector_size", type=int, help="vector size", default=25, required=False)
+parser.add_argument(
+    "--type",
+    type=str,
+    help="testing type, default to batching",
+    default="batching",
+    choices=["batching"],
+    required=False,
+)
+parser.add_argument(
+    "--num_passes", type=int, help="number of passes to run", default=10, required=False
+)
+parser.add_argument(
+    "--num_results",
+    type=int,
+    help="number of results to return",
+    default=10,
+    required=False,
+)
+parser.add_argument(
+    "--vector_size", type=int, help="vector size", default=25, required=False
+)
 args = parser.parse_args()
 
 
@@ -92,14 +118,18 @@ client = QdrantRetriever(host="localhost", prefer_grpc=True, timeout=None)
 if not client.collection_exists(collection_name=collection_name):
     client.recreate_collection(
         collection_name=collection_name,
-        vectors_config=VectorParams(size=args.vector_size, distance=Distance.COSINE, on_disk=True),
+        vectors_config=VectorParams(
+            size=args.vector_size, distance=Distance.COSINE, on_disk=True
+        ),
     )
 
 
 # Load the glove-25-angular dataset from net
 # Download the dataset from http://ann-benchmarks.com/glove-25-angular.hdf5 manually
 # urlretrieve("http://ann-benchmarks.com/glove-25-angular.hdf5", file_path)
-file_path = os.environ['WORKSPACE_DIR'] + "/tests/benchmarks/qdrant/glove-25-angular.hdf5"
+file_path = (
+    os.environ["WORKSPACE_DIR"] + "/tests/benchmarks/qdrant/glove-25-angular.hdf5"
+)
 
 data = h5py.File(file_path, "r", driver="stdio")
 train_vectors = [vector.tolist() for vector in data["train"]]
@@ -113,19 +143,29 @@ client.upload_collection(
 
 if args.type == "batching":
     print("Running batching test")
-    seq_latencies = sequential_test(client, collection_name, test_vectors, train_vectors, args)
-    batching_latencies = batching_test(client, collection_name, test_vectors, train_vectors, args)
+    seq_latencies = sequential_test(
+        client, collection_name, test_vectors, train_vectors, args
+    )
+    batching_latencies = batching_test(
+        client, collection_name, test_vectors, train_vectors, args
+    )
 
     x_values = sorted(seq_latencies.keys())
-    plot_line_results (
+    plot_line_results(
         x_values=x_values,
         series_list=[
-            {"label": "Sequential Latency", "values": [seq_latencies[x] for x in x_values]},
-            {"label": "Batching Latency", "values": [batching_latencies[x] for x in x_values]},
+            {
+                "label": "Sequential Latency",
+                "values": [seq_latencies[x] for x in x_values],
+            },
+            {
+                "label": "Batching Latency",
+                "values": [batching_latencies[x] for x in x_values],
+            },
         ],
         title="Latency Comparison: Sequential vs Batching",
         x_label="Number of Requests / Batch Size",
         y_label="Average Latency (s)",
         filename="latency_comparison.png",
-        figsize=(10, 6)
+        figsize=(10, 6),
     )

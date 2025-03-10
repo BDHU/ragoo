@@ -105,7 +105,11 @@ def main():
     print("Just in case:", series_results)
     min_length = len(x_values)
     for n in args.n_results:
-        min_length = min(min_length, len(series_results[n]["batched"]), len(series_results[n]["unbatched"]))
+        min_length = min(
+            min_length,
+            len(series_results[n]["batched"]),
+            len(series_results[n]["unbatched"]),
+        )
 
     x_values = x_values[:min_length]
 
@@ -114,7 +118,9 @@ def main():
         batched_vals = series_results[n]["batched"][:min_length]
         unbatched_vals = series_results[n]["unbatched"][:min_length]
         series_list.append({"label": f"Batched Query (N={n})", "values": batched_vals})
-        series_list.append({"label": f"Unbatched Query (N={n})", "values": unbatched_vals})
+        series_list.append(
+            {"label": f"Unbatched Query (N={n})", "values": unbatched_vals}
+        )
 
     print("Series:", series_list)
 

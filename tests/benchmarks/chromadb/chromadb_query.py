@@ -1,7 +1,6 @@
 import argparse
 import os
 import sys
-import numpy as np
 import gc
 
 sys.path.append(os.environ["WORKSPACE_DIR"])
@@ -11,47 +10,30 @@ from ragoo import ChromaRetriever
 from tests.benchmarks import benchmark_utils
 
 
-def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument(
-        "--c4_dir",
-        type=str,
-        default="/users/lap3865/c4/realnewslike",
-        help="Directory containing the C4 dataset files in .json.gz format.",
-    )
-    parser.add_argument("--batch_size", type=int, default=40000)
-    parser.add_argument("--num_trials", type=int, default=5)
-    parser.add_argument("--num_queries", type=int, default=100)
-    parser.add_argument("--hnsw_space", type=str, default="cosine")
-    parser.add_argument("--n_results", type=int, nargs="+", default=[5, 10])
-    args = parser.parse_args()
-
-    chroma_client = ChromaRetriever(
-        collection_name=f"c4_collection_{args.hnsw_space}",
+def main(c4_dir, batch_size, num_trials, num_queries, hnsw_space, n_results):
+    client = ChromaRetriever(
+        collection_name=f"c4_collection_{hnsw_space}",
         embedding_function=benchmark_utils.RandomEmbeddingFunction(dim=768),
-        metadata={"hnsw:space": args.hnsw_space},
+        metadata={"hnsw:space": hnsw_space},
     )
 
     x_values = []
     series_results = {}
-    for n in args.n_results:
+    for n in n_results:
         series_results[(n, "batched")] = []
         series_results[(n, "unbatched")] = []
 
-    query_texts = benchmark_utils.load_c4_articles(args.c4_dir, args.num_queries)
-    c4_generator = benchmark_utils.iter_c4_articles(args.c4_dir)
+    query_texts = benchmark_utils.load_c4_articles(c4_dir, num_queries)
+    c4_generator = benchmark_utils.iter_c4_articles(c4_dir)
     total_docs_so_far = 0
 
     while True:
         try:
-            docs_buffer = []
-            for _ in range(args.batch_size):
-                docs_buffer.append(next(c4_generator))
-
+            docs_buffer = [next(c4_generator) for _ in range(batch_size)]
             total_docs_so_far += len(docs_buffer)
-            print(f"Indexed {total_docs_so_far} documents...")
 
-            chroma_client.add(
+            print(f"Adding {total_docs_so_far} documents...")
+            client.add(
                 ids=[
                     f"doc_{i}"
                     for i in range(
@@ -62,24 +44,21 @@ def main():
             )
             x_values.append(total_docs_so_far)
 
-            for n in args.n_results:
+            for n in n_results:
                 batched_latency = 0.0
                 unbatched_latency = 0.0
 
                 print(f"--- Running benchmark queries for n_results={n} ---")
-                for _ in range(args.num_trials):
-                    b_time, _ = benchmark_utils.batched_query(
-                        chroma_client, query_texts, n
-                    )
+                for _ in range(num_trials):
+                    b_time, _ = benchmark_utils.batched_query(client, query_texts, n)
                     batched_latency += b_time
 
-                    ub_time, _ = benchmark_utils.unbatched_query(
-                        chroma_client, query_texts, n
-                    )
+                    ub_time, _ = benchmark_utils.unbatched_query(client, query_texts, n)
                     unbatched_latency += ub_time
 
-                batched_latency /= args.num_trials
-                unbatched_latency /= args.num_trials
+                batched_latency /= num_trials
+                unbatched_latency /= num_trials
+
                 print(
                     f"Latency (Batched): {batched_latency}s, Latency (Unbatched): {unbatched_latency}s"
                 )
@@ -95,12 +74,15 @@ def main():
         except KeyboardInterrupt:
             print("Control-C detected. Plotting results before exit...")
             break
-  
+
+    series_list = []
+    for n in n_results:
+        series_list.append(
             {
                 "label": f"Batched Query (N={n})",
                 "values": series_results[(n, "batched")],
             }
-        
+        )
         series_list.append(
             {
                 "label": f"Unbatched Query (N={n})",
@@ -108,17 +90,37 @@ def main():
             }
         )
 
-    print("Series", series_list)
+    print(series_list)
 
     benchmark_utils.plot_bar_results(
         x_values=x_values,
         series_list=series_list,
-        title=f"ChromaDB Latency vs. Number of Indexed Documents ({args.hnsw_space})",
+        title=f"ChromaDB Latency vs. Number of Documents ({hnsw_space})",
         x_label="Number of Documents",
         y_label="Latency (seconds)",
-        filename=f"chromadb_latency_{args.hnsw_space}.png",
+        filename=f"chromadb_latency_{hnsw_space}.png",
     )
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--c4_dir",
+        type=str,
+        default="/users/lap3865/c4/realnewslike",
+        help="Directory containing the C4 dataset files in .json.gz format.",
+    )
+    parser.add_argument("--batch_size", type=int, default=40000)
+    parser.add_argument("--num_trials", type=int, default=5)
+    parser.add_argument("--num_queries", type=int, default=100)
+    parser.add_argument("--hnsw_space", type=str, default="cosine")
+    parser.add_argument("--n_results", type=int, nargs="+", default=[5, 10])
+    args = parser.parse_args()
+    main(
+        c4_dir=args.c4_dir,
+        batch_size=args.batch_size,
+        num_trials=args.num_trials,
+        num_queries=args.num_queries,
+        hnsw_space=args.hnsw_space,
+        n_results=args.n_results,
+    )

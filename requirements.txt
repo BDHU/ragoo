@@ -17,3 +17,4 @@ qdrant-client
 h5py
 neo4j-graphrag
 neo4j
+matplotlib
