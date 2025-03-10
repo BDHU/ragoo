@@ -23,7 +23,7 @@ def main(c4_dir, batch_size, num_trials, num_queries, hnsw_space, n_results):
         series_results[(n, "batched")] = []
         series_results[(n, "unbatched")] = []
 
-    query_texts = benchmark_utils.load_c4_articles(c4_dir, num_queries)
+    queries = benchmark_utils.load_c4_articles(c4_dir, num_queries)
     c4_generator = benchmark_utils.iter_c4_articles(c4_dir)
     total_docs_so_far = 0
 
@@ -50,10 +50,10 @@ def main(c4_dir, batch_size, num_trials, num_queries, hnsw_space, n_results):
 
                 print(f"--- Running benchmark queries for n_results={n} ---")
                 for _ in range(num_trials):
-                    b_time, _ = benchmark_utils.batched_query(client, query_texts, n)
+                    b_time, _ = benchmark_utils.batched_query(client, queries, n)
                     batched_latency += b_time
 
-                    ub_time, _ = benchmark_utils.unbatched_query(client, query_texts, n)
+                    ub_time, _ = benchmark_utils.unbatched_query(client, queries, n)
                     unbatched_latency += ub_time
 
                 batched_latency /= num_trials
@@ -116,7 +116,7 @@ if __name__ == "__main__":
     parser.add_argument("--hnsw_space", type=str, default="cosine")
     parser.add_argument("--n_results", type=int, nargs="+", default=[5, 10])
     args = parser.parse_args()
-    
+
     main(
         c4_dir=args.c4_dir,
         batch_size=args.batch_size,

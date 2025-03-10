@@ -10,11 +10,12 @@ from tests.benchmarks import benchmark_utils
 
 
 def main(embedding_sizes, num_embeddings, num_trials, batch_size, c4_dir):
+    articles = benchmark_utils.load_c4_articles(c4_dir, num_embeddings + batch_size)
+    queries = articles[:batch_size]
+
     seq_query_times = []
     batch_query_times = []
 
-    articles = benchmark_utils.load_c4_articles(c4_dir, num_embeddings + batch_size)
-    query_batch = articles[:batch_size]
     for embedding_size in embedding_sizes:
         print(
             f"\n--- Benchmarking ChromaDB with embedding size {embedding_size} ({num_trials} trials) ---"
@@ -38,10 +39,10 @@ def main(embedding_sizes, num_embeddings, num_trials, batch_size, c4_dir):
             print(f"Trial {trial + 1}/{num_trials}")
 
             query_time, _ = benchmark_utils.unbatched_query(
-                client, query_batch, n_results=5
+                client, queries, n_results=5
             )
             batch_query_time, _ = benchmark_utils.batched_query(
-                client, query_batch, n_results=5
+                client, queries, n_results=5
             )
 
             unbatched_total += query_time
@@ -83,7 +84,9 @@ if __name__ == "__main__":
         help="Number of trials for averaging query time",
     )
     parser.add_argument(
-        "--batch_size", type=int, default=20,
+        "--batch_size",
+        type=int,
+        default=20,
     )
     args = parser.parse_args()
 

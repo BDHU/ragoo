@@ -12,7 +12,9 @@ from tests.benchmarks import benchmark_utils
 
 def main(c4_dir, batch_sizes, num_trials):
     max_batch = max(batch_sizes)
-    documents = benchmark_utils.load_c4_articles(c4_dir, 2 * max_batch + min(batch_sizes))
+    documents = benchmark_utils.load_c4_articles(
+        c4_dir, 2 * max_batch + min(batch_sizes)
+    )
     queries = documents[:max_batch]
 
     client = ChromaRetriever(
@@ -86,7 +88,7 @@ if __name__ == "__main__":
         default=5,
     )
     args = parser.parse_args()
-    
+
     main(
         c4_dir=args.c4_dir,
         batch_sizes=args.batch_sizes,

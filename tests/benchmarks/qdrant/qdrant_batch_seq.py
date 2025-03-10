@@ -17,10 +17,11 @@ def main(c4_dir, batch_sizes, num_trials):
     embedding_dim = 768
 
     max_batch = max(batch_sizes)
-    documents = benchmark_utils.load_c4_articles(
-        c4_dir, max_batch + min(batch_sizes)
-    )
+    documents = benchmark_utils.load_c4_articles(c4_dir, max_batch + min(batch_sizes))
     queries = np.random.rand(max_batch, embedding_dim).tolist()
+    batched_queries = [
+        SearchRequest(vector=v, limit=5, with_payload=True) for v in queries
+    ]
 
     client = QdrantRetriever(":memory:")
     collection_name = "qdrant_batch_seq"
@@ -52,13 +53,10 @@ def main(c4_dir, batch_sizes, num_trials):
         unbatched_total = 0.0
 
         current_queries = queries[:batch_size]
+        current_batched_queries = batched_queries[:batch_size]
         for _ in range(num_trials):
-            search_requests = [
-                SearchRequest(vector=v, limit=5, with_payload=True)
-                for v in current_queries
-            ]
             batch_time, _ = benchmark_utils.qdrant_batched_query(
-                client, collection_name, requests=search_requests
+                client, collection_name, requests=current_batched_queries
             )
             batched_total += batch_time
 

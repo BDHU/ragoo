@@ -22,7 +22,6 @@ def main(embedding_sizes, num_docs, num_trials, batch_size, c4_dir):
             f"\n--- Benchmarking Qdrant with embedding size {embedding_size} ({num_trials} trials) ---"
         )
 
-        query_batch = np.random.rand(batch_size, embedding_size).tolist()
         client = QdrantRetriever(":memory:")
         collection_name = f"qdrant_{embedding_size}"
         client.create_collection(
@@ -42,24 +41,26 @@ def main(embedding_sizes, num_docs, num_trials, batch_size, c4_dir):
             ],
         )
 
+        queries = np.random.rand(batch_size, embedding_size).tolist()
+        batched_queries = [
+            SearchRequest(vector=v, limit=5, with_payload=True) for v in queries
+        ]
+
         batched_total = 0.0
         unbatched_total = 0.0
 
         for trial in range(num_trials):
-            print(f"Trial {trial+1}/{num_trials}")
+            print(f"Trial {trial + 1}/{num_trials}")
 
             batched_time, _ = benchmark_utils.qdrant_batched_query(
                 client,
                 collection_name,
-                requests=[
-                    SearchRequest(vector=v, limit=5, with_payload=True)
-                    for v in query_batch
-                ],
+                requests=batched_queries,
             )
             batched_total += batched_time
 
             unbatched_time, _ = benchmark_utils.qdrant_unbatched_query(
-                client, collection_name, query_batch, 5
+                client, collection_name, queries, 5
             )
             unbatched_total += unbatched_time
 
