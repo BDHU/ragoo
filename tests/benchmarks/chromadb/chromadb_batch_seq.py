@@ -10,9 +10,10 @@ from ragoo import ChromaRetriever
 from tests.benchmarks import benchmark_utils
 
 
-def main(c4_dir, num_queries, batch_sizes, num_trials):
-    documents = benchmark_utils.load_c4_articles(c4_dir, num_queries + max(batch_sizes))
-    queries = documents[:num_queries]
+def main(c4_dir, batch_sizes, num_trials):
+    max_batch = max(batch_sizes)
+    documents = benchmark_utils.load_c4_articles(c4_dir, 2 * max_batch + min(batch_sizes))
+    queries = documents[:max_batch]
 
     client = ChromaRetriever(
         collection_name="chroma_batch_seq",
@@ -20,7 +21,7 @@ def main(c4_dir, num_queries, batch_sizes, num_trials):
     )
     client.add(
         ids=[f"doc_{i}" for i in range(args.index_size)],
-        documents=documents[num_queries:],
+        documents=documents[max_batch:],
     )
 
     batched_latencies = []
@@ -77,12 +78,7 @@ if __name__ == "__main__":
         "--batch_sizes",
         type=int,
         nargs="+",
-        default=[100, 1000, 5000, 15000, 30000],
-    )
-    parser.add_argument(
-        "--num_queries",
-        type=int,
-        default=20,
+        default=[100, 1000, 5000, 15000],
     )
     parser.add_argument(
         "--num_trials",
@@ -93,6 +89,5 @@ if __name__ == "__main__":
     main(
         c4_dir=args.c4_dir,
         batch_sizes=args.batch_sizes,
-        num_queries=args.num_queries,
         num_trials=args.num_trials,
     )

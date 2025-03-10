@@ -13,13 +13,17 @@ from ragoo import QdrantRetriever
 from tests.benchmarks import benchmark_utils
 
 
-def main(c4_dir, num_queries, batch_sizes, num_trials):
+def main(c4_dir, batch_sizes, num_trials):
     embedding_dim = 768
     random_ef = benchmark_utils.RandomEmbeddingFunction(dim=embedding_dim)
 
-    documents = benchmark_utils.load_c4_articles(c4_dir, num_queries + max(batch_sizes))
-    queries = [random_ef(q)[0] for q in documents[:num_queries]]
-    articles = documents[num_queries:]
+    max_batch = max(batch_sizes)
+    documents = benchmark_utils.load_c4_articles(
+        c4_dir, 2 * max_batch + min(batch_sizes)
+    )
+    
+    queries = [random_ef(q)[0] for q in documents[:max_batch]]
+    articles = documents[max_batch:]
 
     client = QdrantRetriever(":memory:")
     collection_name = "c4_index_collection_qdrant"
@@ -102,12 +106,7 @@ if __name__ == "__main__":
         "--batch_sizes",
         type=int,
         nargs="+",
-        default=[100, 1000, 5000, 15000, 30000],
-    )
-    parser.add_argument(
-        "--num_queries",
-        type=int,
-        default=20,
+        default=[100, 1000, 5000, 15000],
     )
     parser.add_argument(
         "--num_trials",
@@ -118,6 +117,5 @@ if __name__ == "__main__":
     main(
         c4_dir=args.c4_dir,
         batch_sizes=args.batch_sizes,
-        num_queries=args.num_queries,
         num_trials=args.num_trials,
     )
