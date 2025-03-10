@@ -1,89 +1,133 @@
-import gc
 import argparse
-import sys
 import os
-
+import sys
 import numpy as np
-from qdrant_client import QdrantClient
-from qdrant_client.models import VectorParams, Distance, PointStruct
+from qdrant_client import models
+from qdrant_client.models import VectorParams, PointStruct, SearchRequest, Distance
 
-sys.path.append(os.environ.get("WORKSPACE_DIR", ""))
+sys.path.append(os.environ["WORKSPACE_DIR"])
 
-import tests
+import ragoo
+from ragoo import QdrantRetriever
 from tests.benchmarks import benchmark_utils
 
-def benchmark_qdrant(vector_sizes, num_vectors, num_trials, limit=5):
-    client = QdrantClient(":memory:")
-    avg_query_times = []
 
-    for vector_size in vector_sizes:
-        print(f"\n[Benchmark] Qdrant | Dim: {vector_size} | Trials: {num_trials}")
+def main(embedding_sizes, num_docs, num_trials, batch_size, c4_dir):
+    documents = benchmark_utils.load_c4_articles(c4_dir, num_docs)
 
-        collection_name = f"qdrant_{vector_size}"
-
-        if client.collection_exists(collection_name):
-            client.delete_collection(collection_name)
-
-        client.create_collection(
-            collection_name=collection_name,
-            vectors_config=VectorParams(
-                size=vector_size,
-                distance=Distance.COSINE
-            )
+    seq_query_times = []
+    batch_query_times = []
+    for embedding_size in embedding_sizes:
+        print(
+            f"\n--- Benchmarking Qdrant with embedding size {embedding_size} ({num_trials} trials) ---"
         )
 
-        train_vectors = np.random.rand(num_vectors, vector_size).tolist()
-        points = [PointStruct(id=i, vector=vec) for i, vec in enumerate(train_vectors)]
-        client.upsert(collection_name=collection_name, points=points)
+        client = QdrantRetriever(":memory:")
+        collection_name = f"qdrant_{embedding_size}"
+        client.create_collection(
+            collection_name=collection_name,
+            vectors_config=VectorParams(size=embedding_size, distance=Distance.DOT),
+            optimizers_config=models.OptimizersConfigDiff(indexing_threshold=0),
+        )
 
-        del train_vectors, points
-        gc.collect()
+        embedding_matrix = np.random.rand(len(documents), embedding_size).tolist()
+        client.client.upsert(
+            collection_name=collection_name,
+            points=[
+                PointStruct(
+                    id=i, vector=embedding_matrix[i], payload={"document": documents[i]}
+                )
+                for i in range(len(documents))
+            ],
+        )
 
-        trial_times = []
+        queries = np.random.rand(batch_size, embedding_size).tolist()
+        batched_queries = [
+            SearchRequest(vector=v, limit=5, with_payload=True) for v in queries
+        ]
+
+        batched_total = 0.0
+        unbatched_total = 0.0
 
         for trial in range(num_trials):
-            print(f"  Trial {trial + 1}/{num_trials}")
-            query_vector = np.random.rand(vector_size).tolist()
+            print(f"Trial {trial + 1}/{num_trials}")
 
+            batched_time, _ = benchmark_utils.qdrant_batched_query(
+                client,
+                collection_name,
+                requests=batched_queries,
+            )
+            batched_total += batched_time
 
-            @benchmark_utils.timer_decorator
-            def search_query():
-                return client.search(
-                    collection_name=collection_name,
-                    query_vector=query_vector,
-                    limit=limit
-                )
+            unbatched_time, _ = benchmark_utils.qdrant_unbatched_query(
+                client, collection_name, queries, 5
+            )
+            unbatched_total += unbatched_time
 
-            elapsed, _ = search_query()
-            trial_times.append(elapsed)
+        avg_batched = batched_total / num_trials
+        avg_unbatched = unbatched_total / num_trials
 
-        avg_time = sum(trial_times) / num_trials
-        avg_query_times.append(avg_time)
+        batch_query_times.append(avg_batched)
+        seq_query_times.append(avg_unbatched)
 
-        del trial_times, query_vector
-        gc.collect()
+        print(
+            f"Batched Query Latency: {avg_batched:.4f}s, Unbatched Query Latency: {avg_unbatched:.4f}s"
+        )
 
-    return vector_sizes, avg_query_times
+    return seq_query_times, batch_query_times
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Qdrant Benchmark")
-    parser.add_argument("--start", type=int, default=64, help="Start vector size")
-    parser.add_argument("--end", type=int, default=2048, help="End vector size")
-    parser.add_argument("--step", type=int, default=64, help="Step size for vector dimensions")
-    parser.add_argument("--num_vectors", type=int, default=1000, help="Number of vectors to insert")
-    parser.add_argument("--trials", type=int, default=100, help="Number of trials for averaging query time")
-
+    parser = argparse.ArgumentParser(
+        description="Benchmark Qdrant with different embedding sizes and multiple trials."
+    )
+    parser.add_argument(
+        "--c4_dir",
+        type=str,
+        default="/users/lap3865/c4/realnewslike",
+        help="Directory containing the C4 dataset files in .json.gz format.",
+    )
+    parser.add_argument("--start", type=int, default=64, help="Start embedding size")
+    parser.add_argument("--end", type=int, default=8192, help="End embedding size")
+    parser.add_argument(
+        "--num_docs",
+        type=int,
+        default=10000,
+        help="Number of documents to insert",
+    )
+    parser.add_argument(
+        "--trials",
+        type=int,
+        default=20,
+        help="Number of trials for averaging query time",
+    )
+    parser.add_argument(
+        "--batch_size", type=int, default=20, help="Number of queries per batch"
+    )
     args = parser.parse_args()
-    vector_sizes = list(range(args.start, args.end + 1, args.step))
 
-    x_vals, avg_query_times = benchmark_qdrant(vector_sizes, args.num_vectors, args.trials)
+    embedding_sizes = []
+    size = args.start
+    while size <= args.end:
+        embedding_sizes.append(size)
+        size *= 2
+
+    seq_query_times, batch_query_times = main(
+        embedding_sizes,
+        args.num_docs,
+        args.trials,
+        args.batch_size,
+        args.c4_dir,
+    )
 
     benchmark_utils.plot_line_results(
-        x_vals,
-        [{"values": avg_query_times, "label": "Avg Query Time"}],
-        title="Qdrant Query Performance",
+        embedding_sizes,
+        [
+            {"values": seq_query_times, "label": "Unbatched Query Latency"},
+            {"values": batch_query_times, "label": "Batched Query Latency"},
+        ],
+        title="Qdrant: Embedding Size vs. Query Latency",
         x_label="Embedding Size",
-        y_label="Time (seconds)",
-        filename="qdrant_embedding_size_benchmark.png"
+        y_label="Latency (seconds)",
+        filename="qdrant_embedding_size.png",
     )

@@ -12,13 +12,13 @@ from orchestration import utils
 
 if __name__ == "__main__":
     batches = [2, 4, 8, 16, 32, 64]
-    articles = benchmark_utils.load_c4_articles("/home/luis/c4/realnewslike", sum(batches))
-
+    articles = benchmark_utils.load_c4_articles(
+        "/home/luis/c4/realnewslike", sum(batches)
+    )
 
     scheduler_ip = "localhost"
     channel = grpc.insecure_channel(f"{scheduler_ip}:{utils.SCHEDULER_PORT}")
     stub = scheduler_pb2_grpc.SchedulerStub(channel)
-
 
     for batch in batches:
         for index in range(batch):
@@ -39,6 +39,7 @@ if __name__ == "__main__":
             stub.RunRAG(scheduler_pb2.Request(payload=json.dumps(params)))
         time.sleep(min(batch, 20))
 
-    request_metrics = json.loads(stub.GetRequestMetrics(scheduler_pb2.Request(payload="")).payload)
+    request_metrics = json.loads(
+        stub.GetRequestMetrics(scheduler_pb2.Request(payload="")).payload
+    )
     print(request_metrics)
-    

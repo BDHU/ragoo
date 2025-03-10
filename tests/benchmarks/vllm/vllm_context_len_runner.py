@@ -49,21 +49,21 @@ def graph_context_length_results(folder, dump_file):
             output_token_count = int(row["output_token_count"])
             if context_length not in data:
                 data[context_length] = {
-                    "seq_ttft": {},
+                    "seq_avg_ttft": {},
                     "seq_tpot": {},
-                    "seq_time": {},
+                    "seq_latency": {},
                     "batched_ttft": {},
                     "batched_tpot": {},
-                    "batched_time": {},
+                    "batched_latency": {},
                 }
-            data[context_length]["seq_ttft"][output_token_count] = float(
-                row["seq_ttft"]
+            data[context_length]["seq_avg_ttft"][output_token_count] = float(
+                row["seq_avg_ttft"]
             )
             data[context_length]["seq_tpot"][output_token_count] = float(
                 row["seq_tpot"]
             )
-            data[context_length]["seq_time"][output_token_count] = float(
-                row["seq_time"]
+            data[context_length]["seq_latency"][output_token_count] = float(
+                row["seq_latency"]
             )
             data[context_length]["batched_ttft"][output_token_count] = float(
                 row["batched_ttft"]
@@ -71,8 +71,8 @@ def graph_context_length_results(folder, dump_file):
             data[context_length]["batched_tpot"][output_token_count] = float(
                 row["batched_tpot"]
             )
-            data[context_length]["batched_time"][output_token_count] = float(
-                row["batched_time"]
+            data[context_length]["batched_latency"][output_token_count] = float(
+                row["batched_latency"]
             )
 
     context_lengths = sorted(data.keys())
@@ -80,7 +80,7 @@ def graph_context_length_results(folder, dump_file):
     seq_output_tokens = set()
     batched_output_tokens = set()
     for cl in data:
-        seq_output_tokens.update(data[cl]["seq_ttft"].keys())
+        seq_output_tokens.update(data[cl]["seq_avg_ttft"].keys())
         batched_output_tokens.update(data[cl]["batched_ttft"].keys())
     seq_output_tokens = sorted(seq_output_tokens)
     batched_output_tokens = sorted(batched_output_tokens)
@@ -89,9 +89,9 @@ def graph_context_length_results(folder, dump_file):
     for otc in seq_output_tokens:
         ttft_series.append(
             {
-                "label": f"TTFT (Seq, Output Tokens: {otc})",
+                "label": f"TTFT (Sequential, Output Tokens: {otc})",
                 "values": [
-                    data[cl]["seq_ttft"].get(otc, None) for cl in context_lengths
+                    data[cl]["seq_avg_ttft"].get(otc, None) for cl in context_lengths
                 ],
             }
         )
@@ -117,7 +117,7 @@ def graph_context_length_results(folder, dump_file):
     for otc in seq_output_tokens:
         tpot_series.append(
             {
-                "label": f"TPOT (Seq, Output Tokens: {otc})",
+                "label": f"TPOT (Sequential, Output Tokens: {otc})",
                 "values": [
                     data[cl]["seq_tpot"].get(otc, None) for cl in context_lengths
                 ],
@@ -145,9 +145,9 @@ def graph_context_length_results(folder, dump_file):
     for otc in seq_output_tokens:
         latency_series.append(
             {
-                "label": f"Latency (Seq, Output Tokens: {otc})",
+                "label": f"Latency (Sequential, Output Tokens: {otc})",
                 "values": [
-                    data[cl]["seq_time"].get(otc, None) for cl in context_lengths
+                    data[cl]["seq_latency"].get(otc, None) for cl in context_lengths
                 ],
             }
         )
@@ -156,7 +156,7 @@ def graph_context_length_results(folder, dump_file):
             {
                 "label": f"Latency (Batched, Output Tokens: {otc})",
                 "values": [
-                    data[cl]["batched_time"].get(otc, None) for cl in context_lengths
+                    data[cl]["batched_latency"].get(otc, None) for cl in context_lengths
                 ],
             }
         )
