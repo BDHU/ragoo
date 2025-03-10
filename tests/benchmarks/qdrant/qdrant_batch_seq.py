@@ -101,7 +101,7 @@ if __name__ == "__main__":
         "--batch_sizes",
         type=int,
         nargs="+",
-        default=[100, 1000, 5000, 15000],
+        default=[250, 500, 750, 1000],
     )
     parser.add_argument(
         "--num_trials",

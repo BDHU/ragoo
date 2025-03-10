@@ -30,9 +30,6 @@ def main(c4_dir, batch_size, num_trials, num_queries, n_results, distance_metric
     )
 
     queries = np.random.rand(num_queries, embedding_dim).tolist()
-    batched_queries = [
-        SearchRequest(vector=v, limit=n, with_payload=True) for v in queries
-    ]
 
     c4_generator = benchmark_utils.iter_c4_articles(c4_dir)
     total_docs_so_far = 0
@@ -64,6 +61,10 @@ def main(c4_dir, batch_size, num_trials, num_queries, n_results, distance_metric
             for n in n_results:
                 batched_latency = 0.0
                 unbatched_latency = 0.0
+
+                batched_queries = [
+                    SearchRequest(vector=v, limit=5, with_payload=True) for v in queries
+                ]
 
                 print(f"--- Running benchmark queries for n_results={n} ---")
                 for _ in range(num_trials):
