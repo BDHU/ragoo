@@ -15,6 +15,8 @@ def timer_decorator(func):
 
     return wrapper
 
+# Plotting
+
 def plot_line_results(x_values, series_list, title, x_label, y_label, filename, figsize=(8, 5)):
     plt.figure(figsize=figsize)
     for series in series_list:
@@ -94,3 +96,23 @@ def iter_c4_articles(c4_dir):
                         yield text
                 except json.JSONDecodeError:
                     continue
+
+# Retrieval
+
+class RandomEmbeddingFunction:
+    def __init__(self, dim):
+        self.dim = dim
+        np.random.seed(42)
+
+    def __call__(self, input):
+        return [np.random.rand(self.dim).tolist() for _ in input]
+
+# ChromaDB
+@timer_decorator
+def batched_query(client, queries, n_results):
+    client.query(query_texts=queries, n_results=n_results).get()
+
+@timer_decorator
+def unbatched_query(client, queries, n_results):
+    for qt in queries:
+        client.query(query_texts=[qt], n_results=n_results).get()
