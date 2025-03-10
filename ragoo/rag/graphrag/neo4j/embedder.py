@@ -19,7 +19,6 @@ def init_neo4j_embedder(embedder_config: Neo4jEmbedderConfig) -> Any:
 def pooling(outputs: torch.Tensor, inputs: Dict,  strategy: str = 'cls') -> torch.Tensor:
     if strategy == 'cls':
         outputs = outputs[:, 0]
-        # outputs = outputs
     elif strategy == 'mean':
         outputs = torch.sum(
             outputs * inputs["attention_mask"][:, :, None], dim=1) / torch.sum(inputs["attention_mask"], dim=1, keepdim=True)
