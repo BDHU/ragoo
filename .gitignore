@@ -1,9 +1,11 @@
 *.swo
 *.pyc
+*.hdf5
+*.png
+*.csv
+*.json
 __pycache__
 chroma_db
 harry_potter.txt
 log
-*.json
 qdrant_storage
-*.hdf5

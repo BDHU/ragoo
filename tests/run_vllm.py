@@ -10,11 +10,15 @@ import chromadb.utils.embedding_functions as embedding_functions
 import ragoo
 from ragoo import ChromaRetriever, Augmenter, VLLM
 
-def gen_graph():
-    google_ef = embedding_functions.GoogleGenerativeAiEmbeddingFunction(
-        api_key=os.environ["GOOGLE_KEY"]
-    )
+@ragoo.make
+def query_helper(self, query, n_results=1):
+    return self.query(query_texts=query, n_results=n_results).get()["documents"][0][0]
 
+google_ef = embedding_functions.GoogleGenerativeAiEmbeddingFunction(
+    api_key=os.environ["GOOGLE_KEY"]
+)
+
+def gen_graph():
     retriever = ChromaRetriever(embedding_function=google_ef)
 
     augmenter = Augmenter()
@@ -38,7 +42,6 @@ def gen_graph():
     @ragoo.make
     def query_helper(self, query, n_results=1):
         return self.query(query_texts=query, n_results=n_results).get()["documents"][0][0]
-
 
     retriever.query_helper = types.MethodType(query_helper, retriever)
     retrieved_results = retriever.query_helper(query=query, n_results=1)

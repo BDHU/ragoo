@@ -1,4 +1,5 @@
 import json
+import time
 import grpc
 import sys
 import os
@@ -9,7 +10,7 @@ from typing import Tuple
 from concurrent import futures
 from queue import Queue
 from protos import node_pb2, node_pb2_grpc, scheduler_pb2_grpc, scheduler_pb2
-
+from vllm import RequestOutput
 
 project_root = os.environ["WORKSPACE_DIR"]
 if project_root not in sys.path:
@@ -81,20 +82,23 @@ class Node:
                     )
                 )
             )
-            logging.info(f"[NODE {self.server_address}]: Registered with scheduler")
+            logging.info(f"[NODE {self.server_address}] ({self.rag_component}): Registered with scheduler")
 
     def run(self):
-        while True:
-            requests = self.node_frontend.return_requests()
-            for request in requests:
-                self.process(json.loads(request))
+        try:
+            while True:
+                requests = self.node_frontend.return_requests()
+                for request in requests:
+                    self.process(json.loads(request))
+        except Exception as e:
+            logging.exception(e)
 
     def process(self, request):
+        start = time.monotonic()
         module = importlib.import_module(request["func_module"])
         func = getattr(module, request["func_name"], None) or getattr(
             self.rag_component, request["func_name"], None
         )
-
         args = request.get("args", ())
         kwargs = request.get("kwargs", {})
 
@@ -105,9 +109,10 @@ class Node:
 
         if isinstance(response, CallNode):
             response = response.get()
-
-        print(response)
-
+        
+        if isinstance(response, list) and isinstance(response[0], RequestOutput): # Does not work for batched requests
+            response = response[0].outputs[0].text
+    
         response_payload = json.dumps(
             {
                 "request_id": request["request_id"],
@@ -117,11 +122,12 @@ class Node:
             }
         )
 
-        logging.info(f"[NODE {self.server_address}]: {response_payload}")
         with grpc.insecure_channel(self.scheduler_address) as channel:
             stub = scheduler_pb2_grpc.SchedulerStub(channel)
             stub.RecvResponse(scheduler_pb2.Request(payload=response_payload))
 
+        end = time.monotonic()
+        logging.info(f"[NODE {self.server_address} ({self.rag_component})]: Responded with {response_payload} in {(end - start):.4f} seconds.")
 
 def launch_server() -> Tuple[grpc.Server, NodeFront, str]:
     node_server = NodeFront()

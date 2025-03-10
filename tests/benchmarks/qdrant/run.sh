@@ -1,6 +1,6 @@
 #!/bin/bash
 
-if test -e "$WORKSPACE_DIR/tests/qdrant/glove-25-angular.hdf5"; then
+if test -e "$WORKSPACE_DIR/tests/benchmarks/qdrant/glove-25-angular.hdf5"; then
     wget http://ann-benchmarks.com/glove-25-angular.hdf5
 fi
 docker pull qdrant/qdrant
