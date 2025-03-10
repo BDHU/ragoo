@@ -14,45 +14,24 @@ from ragoo import QdrantRetriever
 from tests.benchmarks import benchmark_utils
 
 
-@benchmark_utils.timer_decorator
-def qdrant_batched_query(retriever, collection_name, requests):
-    return retriever.client.search_batch(
-        collection_name=collection_name, requests=requests
-    )
-
-
-@benchmark_utils.timer_decorator
-def qdrant_unbatched_query(retriever, collection_name, query_vectors, n_results):
-    results = []
-    for vector in query_vectors:
-        result = retriever.client.search(
-            collection_name=collection_name,
-            query_vector=list(vector),
-            limit=n_results,
-            with_payload=True,
-        )
-        results.append(result)
-    return results
-
-
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--c4_dir", type=str, default="/users/lap3865/c4/realnewslike")
-    parser.add_argument("--batch_size", type=int, default=1000)
-    parser.add_argument("--num_trials", type=int, default=5)
-    parser.add_argument("--num_queries", type=int, default=100)
+    parser.add_argument("--batch_size", type=int, default=40000)
+    parser.add_argument("--num_trials", type=int, default=3)
+    parser.add_argument("--num_queries", type=int, default=20)
     parser.add_argument("--n_results", type=int, nargs="+", default=[5, 10])
-    parser.add_argument("--distance", type=str, default="cosine")
     args = parser.parse_args()
 
     embedding_dim = 768
     random_ef = benchmark_utils.RandomEmbeddingFunction(dim=embedding_dim)
 
     retriever = QdrantRetriever(":memory:")
-    collection_name = f"c4_collection_qdrant_{args.distance}"
+    distance_name = "euclid"
+    collection_name = f"c4_collection_qdrant_{distance_name}"
     retriever.create_collection(
         collection_name=collection_name,
-        vectors_config=VectorParams(size=embedding_dim, distance=Distance.COSINE),
+        vectors_config=VectorParams(size=embedding_dim, distance=Distance.EUCLID),
         optimizers_config=models.OptimizersConfigDiff(indexing_threshold=0),
     )
 
@@ -67,17 +46,17 @@ def main():
 
     while True:
         try:
-            docs_buffer = []
-            for _ in range(args.batch_size):
-                docs_buffer.append(next(c4_generator))
+            docs_buffer = [next(c4_generator) for _ in range(args.batch_size)]
             total_docs_so_far += len(docs_buffer)
             print(f"Indexed {total_docs_so_far} documents...")
 
             start_id = total_docs_so_far - len(docs_buffer)
+            embedding_matrix = np.random.rand(len(docs_buffer), embedding_dim).tolist()
+
             points = [
                 PointStruct(
                     id=start_id + i,
-                    vector=list(random_ef(doc)[0]),
+                    vector=embedding_matrix[i],
                     payload={"article": doc},
                 )
                 for i, doc in enumerate(docs_buffer)
@@ -92,7 +71,7 @@ def main():
 
                 print(f"--- Running benchmark queries for n_results={n} ---")
                 for _ in range(args.num_trials):
-                    b_time, _ = qdrant_batched_query(
+                    b_time, _ = benchmark_utils.qdrant_batched_query(
                         retriever,
                         collection_name,
                         requests=[
@@ -102,7 +81,7 @@ def main():
                     )
                     batched_latency += b_time
 
-                    ub_time, _ = qdrant_unbatched_query(
+                    ub_time, _ = benchmark_utils.qdrant_unbatched_query(
                         retriever, collection_name, precomputed_query_vectors, n
                     )
                     unbatched_latency += ub_time
@@ -117,35 +96,35 @@ def main():
                 series_results[n]["batched"].append(batched_latency)
                 series_results[n]["unbatched"].append(unbatched_latency)
 
-            gc.collect()
         except StopIteration:
             print("No more documents to index.")
             break
         except KeyboardInterrupt:
             print("Control-C detected. Plotting results before exit...")
             break
+    print("Just in case:", series_results)
+    min_length = len(x_values)
+    for n in args.n_results:
+        min_length = min(min_length, len(series_results[n]["batched"]), len(series_results[n]["unbatched"]))
+
+    x_values = x_values[:min_length]
 
     series_list = []
     for n in args.n_results:
-        series_list.append(
-            {"label": f"Batched Query (N={n})", "values": series_results[n]["batched"]}
-        )
-        series_list.append(
-            {
-                "label": f"Unbatched Query (N={n})",
-                "values": series_results[n]["unbatched"],
-            }
-        )
+        batched_vals = series_results[n]["batched"][:min_length]
+        unbatched_vals = series_results[n]["unbatched"][:min_length]
+        series_list.append({"label": f"Batched Query (N={n})", "values": batched_vals})
+        series_list.append({"label": f"Unbatched Query (N={n})", "values": unbatched_vals})
 
     print("Series:", series_list)
 
     benchmark_utils.plot_bar_results(
         x_values=x_values,
         series_list=series_list,
-        title=f"Qdrant Latency vs. Number of Indexed Documents ({args.distance})",
+        title=f"Qdrant Latency vs. Number of Indexed Documents ({distance_name})",
         x_label="Number of Documents",
         y_label="Latency (seconds)",
-        filename=f"qdrant_latency_{args.distance}.png",
+        filename=f"qdrant_latency_{distance_name}.png",
     )
 
 

@@ -116,3 +116,24 @@ def batched_query(client, queries, n_results):
 def unbatched_query(client, queries, n_results):
     for qt in queries:
         client.query(query_texts=[qt], n_results=n_results).get()
+
+# Qdrant
+@timer_decorator
+def qdrant_batched_query(retriever, collection_name, requests):
+    return retriever.client.search_batch(
+        collection_name=collection_name, requests=requests
+    )
+
+
+@timer_decorator
+def qdrant_unbatched_query(retriever, collection_name, query_vectors, n_results):
+    results = []
+    for vector in query_vectors:
+        result = retriever.client.search(
+            collection_name=collection_name,
+            query_vector=list(vector),
+            limit=n_results,
+            with_payload=True,
+        )
+        results.append(result)
+    return results

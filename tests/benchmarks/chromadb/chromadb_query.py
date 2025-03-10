@@ -26,11 +26,9 @@ def main():
     parser.add_argument("--n_results", type=int, nargs="+", default=[5, 10])
     args = parser.parse_args()
 
-    random_ef = benchmark_utils.RandomEmbeddingFunction(dim=768)
-
     chroma_client = ChromaRetriever(
         collection_name=f"c4_collection_{args.hnsw_space}",
-        embedding_function=random_ef,
+        embedding_function=benchmark_utils.RandomEmbeddingFunction(dim=768),
         metadata={"hnsw:space": args.hnsw_space},
     )
 
