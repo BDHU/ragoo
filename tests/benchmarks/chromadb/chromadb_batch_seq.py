@@ -86,6 +86,7 @@ if __name__ == "__main__":
         default=5,
     )
     args = parser.parse_args()
+    
     main(
         c4_dir=args.c4_dir,
         batch_sizes=args.batch_sizes,

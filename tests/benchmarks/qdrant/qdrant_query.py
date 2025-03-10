@@ -15,7 +15,6 @@ from tests.benchmarks import benchmark_utils
 
 def main(c4_dir, batch_size, num_trials, num_queries, n_results, distance_metric):
     embedding_dim = 768
-    random_ef = benchmark_utils.RandomEmbeddingFunction(dim=embedding_dim)
 
     retriever = QdrantRetriever(":memory:")
     collection_name = f"c4_collection_qdrant_{distance_metric}"
@@ -30,9 +29,7 @@ def main(c4_dir, batch_size, num_trials, num_queries, n_results, distance_metric
         optimizers_config=models.OptimizersConfigDiff(indexing_threshold=0),
     )
 
-    queries = [
-        random_ef(q)[0] for q in benchmark_utils.load_c4_articles(c4_dir, num_queries)
-    ]
+    queries = np.random.rand(num_queries, embedding_dim).tolist()
     c4_generator = benchmark_utils.iter_c4_articles(c4_dir)
     total_docs_so_far = 0
 

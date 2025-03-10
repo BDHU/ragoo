@@ -15,34 +15,31 @@ from tests.benchmarks import benchmark_utils
 
 def main(c4_dir, batch_sizes, num_trials):
     embedding_dim = 768
-    random_ef = benchmark_utils.RandomEmbeddingFunction(dim=embedding_dim)
 
     max_batch = max(batch_sizes)
     documents = benchmark_utils.load_c4_articles(
-        c4_dir, 2 * max_batch + min(batch_sizes)
+        c4_dir, max_batch + min(batch_sizes)
     )
-    
-    queries = [random_ef(q)[0] for q in documents[:max_batch]]
-    articles = documents[max_batch:]
+    queries = np.random.rand(max_batch, embedding_dim).tolist()
 
     client = QdrantRetriever(":memory:")
-    collection_name = "c4_index_collection_qdrant"
+    collection_name = "qdrant_batch_seq"
     client.create_collection(
         collection_name=collection_name,
         vectors_config=VectorParams(size=embedding_dim, distance=Distance.DOT),
         optimizers_config=models.OptimizersConfigDiff(indexing_threshold=0),
     )
 
-    embedding_matrix = np.random.rand(len(articles), embedding_dim).tolist()
+    embedding_matrix = np.random.rand(len(documents), embedding_dim).tolist()
     client.client.upsert(
         collection_name=collection_name,
         points=[
             PointStruct(
                 id=i,
                 vector=embedding_matrix[i],
-                payload={"article": doc},
+                payload={"document": doc},
             )
-            for i, doc in enumerate(articles)
+            for i, doc in enumerate(documents)
         ],
     )
 
@@ -114,6 +111,7 @@ if __name__ == "__main__":
         default=5,
     )
     args = parser.parse_args()
+
     main(
         c4_dir=args.c4_dir,
         batch_sizes=args.batch_sizes,
