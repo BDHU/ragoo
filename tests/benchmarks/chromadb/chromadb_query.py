@@ -68,8 +68,8 @@ def main(c4_dir, batch_size, num_trials, num_queries, hnsw_space, n_results):
 
                 gc.collect()
 
-        except Exception as e:
-            print(f"An error has occurred: {e}")
+        except StopIteration:
+            print("No more documents to index.")
             break
         except KeyboardInterrupt:
             print("Control-C detected. Plotting results before exit...")
@@ -95,7 +95,7 @@ def main(c4_dir, batch_size, num_trials, num_queries, hnsw_space, n_results):
     benchmark_utils.plot_bar_results(
         x_values=x_values,
         series_list=series_list,
-        title=f"ChromaDB Latency vs. Number of Documents ({hnsw_space})",
+        title=f"Chroma: Latency vs. Number of Documents ({hnsw_space})",
         x_label="Number of Documents",
         y_label="Latency (seconds)",
         filename=f"chromadb_latency_{hnsw_space}.png",
@@ -116,6 +116,7 @@ if __name__ == "__main__":
     parser.add_argument("--hnsw_space", type=str, default="cosine")
     parser.add_argument("--n_results", type=int, nargs="+", default=[5, 10])
     args = parser.parse_args()
+    
     main(
         c4_dir=args.c4_dir,
         batch_size=args.batch_size,

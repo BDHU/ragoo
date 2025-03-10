@@ -13,17 +13,17 @@ from tests.benchmarks import benchmark_utils
 
 
 def main(embedding_sizes, num_embeddings, num_trials, batch_size, c4_dir):
+    documents = benchmark_utils.load_c4_articles(c4_dir, num_embeddings + batch_size)
+
     seq_query_times = []
     batch_query_times = []
-
-    documents = benchmark_utils.load_c4_articles(c4_dir, num_embeddings + batch_size)
-    query_batch = [random_ef(q)[0] for q in documents[:batch_size]]
     for embedding_size in embedding_sizes:
         print(
             f"\n--- Benchmarking Qdrant with embedding size {embedding_size} ({num_trials} trials) ---"
         )
 
         random_ef = benchmark_utils.RandomEmbeddingFunction(dim=embedding_size)
+        query_batch = [random_ef(q)[0] for q in documents[:batch_size]]
         client = QdrantRetriever(":memory:")
         collection_name = f"qdrant_{embedding_size}"
         client.create_collection(
@@ -72,9 +72,10 @@ def main(embedding_sizes, num_embeddings, num_trials, batch_size, c4_dir):
         seq_query_times.append(avg_unbatched)
 
         print(
-            f"Embedding size {embedding_size}: Batched Query Latency: {avg_batched:.4f}s, "
-            f"Unbatched Query Latency: {avg_unbatched:.4f}s"
+            f"Batched Query Latency: {avg_batched:.4f}s, Unbatched Query Latency: {avg_unbatched:.4f}s"
         )
+
+        del random_ef
 
     return seq_query_times, batch_query_times
 
@@ -92,7 +93,10 @@ if __name__ == "__main__":
     parser.add_argument("--start", type=int, default=64, help="Start embedding size")
     parser.add_argument("--end", type=int, default=8192, help="End embedding size")
     parser.add_argument(
-        "--num_embeddings", type=int, default=10000, help="Number of embeddings to insert"
+        "--num_embeddings",
+        type=int,
+        default=10000,
+        help="Number of embeddings to insert",
     )
     parser.add_argument(
         "--trials",
@@ -118,7 +122,6 @@ if __name__ == "__main__":
         args.trials,
         args.batch_size,
         args.c4_dir,
-        args.n_results,
     )
 
     benchmark_utils.plot_line_results(
