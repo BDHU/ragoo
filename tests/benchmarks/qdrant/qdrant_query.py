@@ -63,7 +63,7 @@ def main(c4_dir, batch_size, num_trials, num_queries, n_results, distance_metric
                 unbatched_latency = 0.0
 
                 batched_queries = [
-                    SearchRequest(vector=v, limit=5, with_payload=True) for v in queries
+                    SearchRequest(vector=v, limit=n, with_payload=True) for v in queries
                 ]
 
                 print(f"--- Running benchmark queries for n_results={n} ---")
