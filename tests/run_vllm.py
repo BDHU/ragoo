@@ -38,7 +38,10 @@ def gen_graph():
         temperature=0.7,
         top_p=0.95,
     )
-    llm = VLLM(model="meta-llama/Llama-3.2-1B-Instruct")
+    llm = VLLM(model="meta-llama/Llama-3.2-1B-Instruct", enforce_eager=True)
+    @ragoo.make
+    def query_helper(self, query, n_results=1):
+        return self.query(query_texts=query, n_results=n_results).get()["documents"][0][0]
 
     retriever.query_helper = types.MethodType(query_helper, retriever)
     retrieved_results = retriever.query_helper(query=query, n_results=1)
@@ -46,7 +49,7 @@ def gen_graph():
     augmented_text = augmenter.format(template, retrieved_results)
     
     result = llm.generate(augmented_text, sampling_params)
-    print(result)
+    # print(result)
     return result
 
 if __name__ == "__main__":

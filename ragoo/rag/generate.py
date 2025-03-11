@@ -1,4 +1,4 @@
-from typing import Any
+from typing import Any, Mapping
 import sys, os
 
 import torch
@@ -12,6 +12,7 @@ class Generator:
         self,
         model,
         API_KEY=None,
+        **kwargs: Mapping[str, Any],
     ) -> None:
         self.model = model
         self.API_KEY = API_KEY

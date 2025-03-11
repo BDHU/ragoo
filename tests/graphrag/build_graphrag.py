@@ -38,16 +38,16 @@ from neo4j_graphrag.experimental.pipeline.kg_builder import SimpleKGPipeline
 from neo4j_graphrag.embeddings.ollama import OllamaEmbeddings
 from neo4j_graphrag.llm import OllamaLLM
 
-embedder = OllamaEmbeddings(model="mxbai-embed-large")
-llm = OllamaLLM(model_name="llama3.2:1b", model_params={"temperature": 0})
+embedder = OllamaEmbeddings(model="nomic-embed-text")
+llm = OllamaLLM(model_name="llama3:70b-instruct", model_params={"temperature": 0})
 kg_builder_pdf = SimpleKGPipeline(
     llm=llm,
     driver=driver,
-    text_splitter=FixedSizeSplitter(chunk_size=500, chunk_overlap=100),
+    text_splitter=FixedSizeSplitter(chunk_size=500, chunk_overlap=50),
     embedder=embedder,
-    entities=node_labels,
-    relations=rel_types,
-    prompt_template=prompt_template,
+    # entities=node_labels,
+    # relations=rel_types,
+    # prompt_template=prompt_template,
     from_pdf=True
 )
 
