@@ -104,16 +104,15 @@ def main(c4_dir, batch_size, num_trials, num_queries, n_results, distance_metric
         series_list.append(
             {
                 "label": f"Batched Query (N={n})",
-                "values": series_results[(n, "batched")],
+                "values": series_results[n]["batched"],
             }
         )
         series_list.append(
             {
                 "label": f"Unbatched Query (N={n})",
-                "values": series_results[(n, "unbatched")],
+                "values": series_results[n]["unbatched"],
             }
         )
-
     print(series_list)
 
     benchmark_utils.plot_bar_results(
@@ -130,9 +129,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--c4_dir", type=str, default="/users/lap3865/c4/realnewslike")
     parser.add_argument("--batch_size", type=int, default=40000)
-    parser.add_argument("--num_trials", type=int, default=3)
+    parser.add_argument("--num_trials", type=int, default=1)
     parser.add_argument("--num_queries", type=int, default=20)
-    parser.add_argument("--n_results", type=int, nargs="+", default=[5, 10])
+    parser.add_argument("--n_results", type=int, nargs="+", default=[5, 10, 100])
     parser.add_argument(
         "--distance_metric", type=str, choices=["cosine", "euclid"], default="cosine"
     )
