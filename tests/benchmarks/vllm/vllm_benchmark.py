@@ -224,7 +224,7 @@ def run_context_length_dump(
                 "context_length",
                 "output_token_count",
                 "seq_avg_ttft",
-                "seq_avg_tpot",
+                "seq_tpot",
                 "seq_latency",
                 "batched_ttft",
                 "batched_tpot",
@@ -238,7 +238,7 @@ def run_context_length_dump(
                 "context_length": context_length,
                 "output_token_count": output_token_count,
                 "seq_avg_ttft": seq_ttft,
-                "seq_avg_tpot": seq_tpot,
+                "seq_tpot": seq_tpot,
                 "seq_latency": seq_latency,
                 "batched_ttft": b_ttft,
                 "batched_tpot": b_tpot,
@@ -307,7 +307,6 @@ def main():
         llm = LLM(
             model="meta-llama/Llama-3.2-1B-Instruct",
             max_model_len=context_len,
-            max_num_seqs=1,
         )
         for output_token_count in args.output_token_counts:
             torch.cuda.empty_cache()

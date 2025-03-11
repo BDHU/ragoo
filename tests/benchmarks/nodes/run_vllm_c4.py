@@ -12,13 +12,16 @@ import ragoo
 from ragoo import ChromaRetriever, Augmenter, VLLM
 from tests.benchmarks.benchmark_utils import load_c4_articles
 
+
 @ragoo.make
 def query_helper(self, query, n_results=1):
     return self.query(query_texts=query, n_results=n_results).get()["documents"][0][0]
 
+
 google_ef = embedding_functions.GoogleGenerativeAiEmbeddingFunction(
     api_key=os.environ["GOOGLE_KEY"]
 )
+
 
 def gen_graph():
     retriever = ChromaRetriever(embedding_function=google_ef)

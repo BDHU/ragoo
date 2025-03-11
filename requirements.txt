@@ -17,6 +17,7 @@ qdrant-client
 h5py
 neo4j-graphrag
 neo4j
+matplotlib
 langchain
 langchain-community
 langgraph

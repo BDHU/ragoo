@@ -8,7 +8,7 @@ import random
 from pathlib import Path
 from urllib.request import urlretrieve
 
-sys.path.append(os.environ['WORKSPACE_DIR'])
+sys.path.append(os.environ["WORKSPACE_DIR"])
 import ragoo
 from ragoo import ChromaRetriever
 
@@ -17,7 +17,7 @@ import h5py
 import logging
 
 # Set the logging level to ERROR to suppress warnings
-logging.getLogger('chromadb').setLevel(logging.ERROR)
+logging.getLogger("chromadb").setLevel(logging.ERROR)
 
 max_requests = 65
 
@@ -49,9 +49,17 @@ def batching_test(client, collection_name, test_vectors, train_vectors, args):
     for batch_size in batch_sizes:
         start = time.monotonic()
         for i in range(args.num_passes):
-            test = [ [random.uniform(0, 10) for _ in range(args.vector_size)] for _ in range(batch_size)]
-            client.query(query_embeddings=[ [random.uniform(0, 10) for _ in range(args.vector_size)] for _ in range(batch_size)],
-                         n_results=args.num_results).get()
+            test = [
+                [random.uniform(0, 10) for _ in range(args.vector_size)]
+                for _ in range(batch_size)
+            ]
+            client.query(
+                query_embeddings=[
+                    [random.uniform(0, 10) for _ in range(args.vector_size)]
+                    for _ in range(batch_size)
+                ],
+                n_results=args.num_results,
+            ).get()
 
         elapsed = time.monotonic() - start
         avg_latency = elapsed / args.num_passes
@@ -62,10 +70,27 @@ def batching_test(client, collection_name, test_vectors, train_vectors, args):
 
 
 parser = argparse.ArgumentParser(description="Qrant Benchmark script")
-parser.add_argument("--type", type=str, help="testing type, default to batching", default="batching", choices= ["batching"], required=False)
-parser.add_argument("--num_passes", type=int, help="number of passes to run", default=5, required=False)
-parser.add_argument("--num_results", type=int, help="number of results to return", default=10, required=False)
-parser.add_argument("--vector_size", type=int, help="vector size", default=25, required=False)
+parser.add_argument(
+    "--type",
+    type=str,
+    help="testing type, default to batching",
+    default="batching",
+    choices=["batching"],
+    required=False,
+)
+parser.add_argument(
+    "--num_passes", type=int, help="number of passes to run", default=5, required=False
+)
+parser.add_argument(
+    "--num_results",
+    type=int,
+    help="number of results to return",
+    default=10,
+    required=False,
+)
+parser.add_argument(
+    "--vector_size", type=int, help="vector size", default=25, required=False
+)
 args = parser.parse_args()
 
 
@@ -75,15 +100,19 @@ collection_name = "glove-25-angular"
 # Load the glove-25-angular dataset from net
 # Download the dataset from http://ann-benchmarks.com/glove-25-angular.hdf5 manually
 # urlretrieve("http://ann-benchmarks.com/glove-25-angular.hdf5", file_path)
-file_path = os.environ['WORKSPACE_DIR'] + "/tests/benchmarks/chromadb/glove-25-angular.hdf5"
+file_path = (
+    os.environ["WORKSPACE_DIR"] + "/tests/benchmarks/chromadb/glove-25-angular.hdf5"
+)
 
 data = h5py.File(file_path, "r", driver="stdio")
 train_vectors = [vector.tolist() for vector in data["train"]]
 test_vectors = [vector.tolist() for vector in data["test"]]
 
+
 def split_into_batches(data, batch_size):
     for i in range(0, len(data), batch_size):
-        yield data[i:i + batch_size]
+        yield data[i : i + batch_size]
+
 
 vector_store = ChromaRetriever(path="./chroma_db")
 
