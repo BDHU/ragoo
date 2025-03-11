@@ -16,14 +16,15 @@ def main(c4_dir, batch_sizes, num_trials):
         c4_dir, 2 * max_batch + min(batch_sizes)
     )
     queries = documents[:max_batch]
+    articles = documents[max_batch:]
 
     client = ChromaRetriever(
         collection_name="chroma_batch_seq",
         embedding_function=benchmark_utils.RandomEmbeddingFunction(dim=768),
     )
     client.add(
-        ids=[f"doc_{i}" for i in range(args.index_size)],
-        documents=documents[max_batch:],
+        ids=[f"doc_{i}" for i in range(len(articles))],
+        documents=articles,
     )
 
     batched_latencies = []
