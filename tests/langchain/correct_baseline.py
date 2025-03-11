@@ -11,6 +11,10 @@ from langchain_community.document_loaders import WebBaseLoader
 from langchain_community.vectorstores import Chroma
 from langchain_ollama import OllamaEmbeddings
 
+from langchain_community.tools import DuckDuckGoSearchResults
+from langchain_community.utilities import BingSearchAPIWrapper
+
+
 urls = [
     "https://lilianweng.github.io/posts/2023-06-23-agent/",
     "https://lilianweng.github.io/posts/2023-03-15-prompt-engineering/",
@@ -36,6 +40,7 @@ retriever = vectorstore.as_retriever()
 
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_openai import ChatOpenAI
+# from langchain_community.llms.vllm import VLLM, VLLMOpenAI
 
 from pydantic import BaseModel, Field
 
@@ -50,7 +55,11 @@ class GradeDocuments(BaseModel):
 
 
 # LLM with function call
-llm = ChatOpenAI(model="gpt-3.5-turbo-0125", temperature=0)
+inference_server_url = "http://localhost:8000/v1"
+llm = ChatOpenAI(model="meta-llama/Llama-3.2-3B-Instruct",
+                 openai_api_key="EMPTY",
+                 openai_api_base=inference_server_url,
+                 temperature=0)
 structured_llm_grader = llm.with_structured_output(GradeDocuments)
 
 # Prompt
@@ -65,8 +74,12 @@ grade_prompt = ChatPromptTemplate.from_messages(
 )
 
 retrieval_grader = grade_prompt | structured_llm_grader
+
 question = "agent memory"
-# docs = retriever.invoke(question)
+docs = retriever.invoke(question)
+doc_txt = docs[1].page_content
+print("------------------------------------")
+print(retrieval_grader.invoke({"question": question, "document": doc_txt}))
 
 
 
@@ -77,7 +90,11 @@ from langchain_core.output_parsers import StrOutputParser
 prompt = hub.pull("rlm/rag-prompt")
 
 # LLM
-llm = ChatOpenAI(model_name="gpt-3.5-turbo", temperature=0)
+inference_server_url = "http://localhost:8000/v1"
+llm = ChatOpenAI(model="meta-llama/Llama-3.2-3B-Instruct",
+                 openai_api_key="EMPTY",
+                 openai_api_base=inference_server_url,
+                 temperature=0)
 
 
 # Post-processing
@@ -87,14 +104,15 @@ def format_docs(docs):
 
 # Chain
 rag_chain = prompt | llm | StrOutputParser()
-
-
-# LLM
-llm = ChatOpenAI(model="gpt-3.5-turbo-0125", temperature=0)
+inference_server_url = "http://localhost:8000/v1"
+llm = ChatOpenAI(model="meta-llama/Llama-3.2-3B-Instruct",
+                 openai_api_key="EMPTY",
+                 openai_api_base=inference_server_url,
+                 temperature=0)
 
 # Prompt
 system = """You a question re-writer that converts an input question to a better version that is optimized \n 
-for web search. Look at the input and try to reason about the underlying semantic intent / meaning."""
+for web search. Look at the input and try to reason about the underlying semantic intent / meaning but don't output the reasoning process. Simply provide the revised question."""
 re_write_prompt = ChatPromptTemplate.from_messages(
     [
         ("system", system),
@@ -111,8 +129,9 @@ question_rewriter = re_write_prompt | llm | StrOutputParser()
 
 
 
-web_search_tool = TavilySearchResults(k=3)
-
+# web_search_tool = TavilySearchResults(k=3)
+# web_search_tool = BingSearchResults(api_wrapper=BingSearchAPIWrapper(bing_subscription_key='<your subscription key>', bing_search_url='https://api.bing.microsoft.com/v7.0/search', k=3))
+web_search_tool = DuckDuckGoSearchResults(max_results=3, output_format="list")
 
 class GraphState(TypedDict):
     """
@@ -237,10 +256,14 @@ def web_search(state):
     print("---WEB SEARCH---")
     question = state["question"]
     documents = state["documents"]
+    
+    print("my questions!!!!!!!!!!!!!!!!!!!!!")
+    print(question)
 
-    # Web search
-    docs = web_search_tool.invoke({"query": question})
-    web_results = "\n".join([d["content"] for d in docs])
+    docs = web_search_tool.invoke(question)
+    print("fffffffffffffffffffff")
+    print(docs[0])
+    web_results = "\n".join([d["snippet"] for d in docs])
     web_results = Document(page_content=web_results)
     documents.append(web_results)
 
@@ -294,17 +317,31 @@ workflow.add_node("web_search_node", web_search)  # web search
 # Build graph
 workflow.add_edge(START, "retrieve")
 workflow.add_edge("retrieve", "grade_documents")
-workflow.add_conditional_edges(
-    "grade_documents",
-    decide_to_generate,
-    {
-        "transform_query": "transform_query",
-        "generate": "generate",
-    },
-)
+workflow.add_edge("grade_documents", "transform_query")
+# workflow.add_conditional_edges(
+#     "grade_documents",
+#     decide_to_generate,
+#     {
+#         "transform_query": "transform_query",
+#         "generate": "generate",
+#     },
+# )
 workflow.add_edge("transform_query", "web_search_node")
 workflow.add_edge("web_search_node", "generate")
 workflow.add_edge("generate", END)
 
 # Compile
 app = workflow.compile()
+
+from pprint import pprint
+inputs = {"question": "agent memory?"}
+for output in app.stream(inputs):
+    for key, value in output.items():
+        # Node
+        pprint(f"Node '{key}':")
+        # Optional: print full state at each node
+        # pprint.pprint(value["keys"], indent=2, width=80, depth=None)
+    print("\n---\n")
+
+# Final generation
+pprint(value["generation"])
