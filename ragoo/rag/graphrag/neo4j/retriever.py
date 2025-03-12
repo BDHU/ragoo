@@ -44,6 +44,7 @@ class Neo4jVectorRetriever(Retriever):
         self,
         config: Neo4jRetrieverConfig,
     ) -> None:
+        self.set_init_params(config)
         self.backend = config.backend
         self.index_name = config.index_name
         self.driver = init_neo4j_driver(config.driver_config)

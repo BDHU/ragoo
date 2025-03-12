@@ -17,6 +17,19 @@ class Generator:
         self.model = model
         self.API_KEY = API_KEY
     
+    def set_init_params(self, *args: Any, **kwargs: Mapping[str, Any]):
+        """
+        Set the initial parameters for the retriever.
+        This method is used to set the parameters that are used to initialize the retriever.
+        Args:
+            *args: Variable length argument list.
+            **kwargs: Arbitrary keyword arguments.
+        """
+        self.init_params = {
+            "args": args,
+            "kwargs": kwargs,
+        }
+    
     def get_init_params(self):
         """
         Get the initial parameters, we should be able to create the same object based

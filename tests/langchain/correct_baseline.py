@@ -30,11 +30,13 @@ text_splitter = RecursiveCharacterTextSplitter.from_tiktoken_encoder(
 doc_splits = text_splitter.split_documents(docs_list)
 
 # Add to vectorDB
+embedder = OllamaEmbeddings(model="mxbai-embed-large")
 vectorstore = Chroma.from_documents(
     documents=doc_splits,
     collection_name="rag-chroma",
-    embedding=OllamaEmbeddings(model="mxbai-embed-large"),
+    embedding=embedder,
 )
+
 retriever = vectorstore.as_retriever()
 
 
@@ -96,10 +98,6 @@ llm = ChatOpenAI(model="meta-llama/Llama-3.2-3B-Instruct",
                  openai_api_base=inference_server_url,
                  temperature=0)
 
-
-# Post-processing
-def format_docs(docs):
-    return "\n\n".join(doc.page_content for doc in docs)
 
 
 # Chain
@@ -256,13 +254,8 @@ def web_search(state):
     print("---WEB SEARCH---")
     question = state["question"]
     documents = state["documents"]
-    
-    print("my questions!!!!!!!!!!!!!!!!!!!!!")
-    print(question)
 
     docs = web_search_tool.invoke(question)
-    print("fffffffffffffffffffff")
-    print(docs[0])
     web_results = "\n".join([d["snippet"] for d in docs])
     web_results = Document(page_content=web_results)
     documents.append(web_results)
@@ -272,37 +265,6 @@ def web_search(state):
 
 ### Edges
 
-
-def decide_to_generate(state):
-    """
-    Determines whether to generate an answer, or re-generate a question.
-
-    Args:
-        state (dict): The current graph state
-
-    Returns:
-        str: Binary decision for next node to call
-    """
-
-    print("---ASSESS GRADED DOCUMENTS---")
-    state["question"]
-    web_search = state["web_search"]
-    state["documents"]
-
-    if web_search == "Yes":
-        # All documents have been filtered check_relevance
-        # We will re-generate a new query
-        print(
-            "---DECISION: ALL DOCUMENTS ARE NOT RELEVANT TO QUESTION, TRANSFORM QUERY---"
-        )
-        return "transform_query"
-    else:
-        # We have relevant documents, so generate answer
-        print("---DECISION: GENERATE---")
-        return "generate"
-    
-    
-    
 from langgraph.graph import END, StateGraph, START
 
 workflow = StateGraph(GraphState)

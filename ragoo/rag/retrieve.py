@@ -1,4 +1,4 @@
-from typing import List, Any
+from typing import List, Any, Mapping
 import sys, os
 
 import requests
@@ -27,6 +27,19 @@ class Retriever:
         self,
     ):
         raise NotImplementedError("init method not implemented")
+    
+    def set_init_params(self, *args: Any, **kwargs: Mapping[str, Any]):
+        """
+        Set the initial parameters for the retriever.
+        This method is used to set the parameters that are used to initialize the retriever.
+        Args:
+            *args: Variable length argument list.
+            **kwargs: Arbitrary keyword arguments.
+        """
+        self.init_params = {
+            "args": args,
+            "kwargs": kwargs,
+        }
     
     def get_init_params(self):
         """
