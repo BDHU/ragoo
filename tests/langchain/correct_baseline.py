@@ -80,7 +80,6 @@ retrieval_grader = grade_prompt | structured_llm_grader
 question = "agent memory"
 docs = retriever.invoke(question)
 doc_txt = docs[1].page_content
-print("------------------------------------")
 print(retrieval_grader.invoke({"question": question, "document": doc_txt}))
 
 
@@ -92,7 +91,7 @@ from langchain_core.output_parsers import StrOutputParser
 prompt = hub.pull("rlm/rag-prompt")
 
 # LLM
-inference_server_url = "http://localhost:8000/v1"
+inference_server_url = "http://mew3:8000/v1"
 llm = ChatOpenAI(model="meta-llama/Llama-3.2-3B-Instruct",
                  openai_api_key="EMPTY",
                  openai_api_base=inference_server_url,
@@ -160,7 +159,7 @@ def retrieve(state):
     Returns:
         state (dict): New key added to state, documents, that contains retrieved documents
     """
-    print("---RETRIEVE---")
+    # print("---RETRIEVE---")
     question = state["question"]
 
     # Retrieval
@@ -178,7 +177,7 @@ def generate(state):
     Returns:
         state (dict): New key added to state, generation, that contains LLM generation
     """
-    print("---GENERATE---")
+    # print("---GENERATE---")
     question = state["question"]
     documents = state["documents"]
 
@@ -198,7 +197,7 @@ def grade_documents(state):
         state (dict): Updates documents key with only filtered relevant documents
     """
 
-    print("---CHECK DOCUMENT RELEVANCE TO QUESTION---")
+    # print("---CHECK DOCUMENT RELEVANCE TO QUESTION---")
     question = state["question"]
     documents = state["documents"]
 
@@ -211,10 +210,10 @@ def grade_documents(state):
         )
         grade = score.binary_score
         if grade == "yes":
-            print("---GRADE: DOCUMENT RELEVANT---")
+            # print("---GRADE: DOCUMENT RELEVANT---")
             filtered_docs.append(d)
         else:
-            print("---GRADE: DOCUMENT NOT RELEVANT---")
+            # print("---GRADE: DOCUMENT NOT RELEVANT---")
             web_search = "Yes"
             continue
     return {"documents": filtered_docs, "question": question, "web_search": web_search}
@@ -231,7 +230,7 @@ def transform_query(state):
         state (dict): Updates question key with a re-phrased question
     """
 
-    print("---TRANSFORM QUERY---")
+    # print("---TRANSFORM QUERY---")
     question = state["question"]
     documents = state["documents"]
 
@@ -251,17 +250,48 @@ def web_search(state):
         state (dict): Updates documents key with appended web results
     """
 
-    print("---WEB SEARCH---")
+    # print("---WEB SEARCH---")
     question = state["question"]
     documents = state["documents"]
 
-    docs = web_search_tool.invoke(question)
-    web_results = "\n".join([d["snippet"] for d in docs])
-    web_results = Document(page_content=web_results)
+    # docs = web_search_tool.invoke(question)
+    # # web_results = '\n'.join("bogus text")
+    # web_results = "\n".join([d["snippet"] for d in docs])
+    # web_results = Document(page_content=web_results)
+    web_results = Document(page_content="this is just a test")
     documents.append(web_results)
 
     return {"documents": documents, "question": question}
 
+
+
+def decide_to_generate(state):
+    """
+    Determines whether to generate an answer, or re-generate a question.
+
+    Args:
+        state (dict): The current graph state
+
+    Returns:
+        str: Binary decision for next node to call
+    """
+
+    # print("---ASSESS GRADED DOCUMENTS---")
+    state["question"]
+    web_search = state["web_search"]
+    state["documents"]
+
+    if web_search == "Yes":
+        # All documents have been filtered check_relevance
+        # We will re-generate a new query
+        # print(
+        #     "---DECISION: ALL DOCUMENTS ARE NOT RELEVANT TO QUESTION, TRANSFORM QUERY---"
+        # )
+        return "transform_query"
+    else:
+        # We have relevant documents, so generate answer
+        # print("---DECISION: GENERATE---")
+        return "generate"
 
 ### Edges
 
@@ -279,15 +309,15 @@ workflow.add_node("web_search_node", web_search)  # web search
 # Build graph
 workflow.add_edge(START, "retrieve")
 workflow.add_edge("retrieve", "grade_documents")
-workflow.add_edge("grade_documents", "transform_query")
-# workflow.add_conditional_edges(
-#     "grade_documents",
-#     decide_to_generate,
-#     {
-#         "transform_query": "transform_query",
-#         "generate": "generate",
-#     },
-# )
+# workflow.add_edge("grade_documents", "transform_query")
+workflow.add_conditional_edges(
+    "grade_documents",
+    decide_to_generate,
+    {
+        "transform_query": "transform_query",
+        "generate": "generate",
+    },
+)
 workflow.add_edge("transform_query", "web_search_node")
 workflow.add_edge("web_search_node", "generate")
 workflow.add_edge("generate", END)
@@ -303,7 +333,60 @@ for output in app.stream(inputs):
         pprint(f"Node '{key}':")
         # Optional: print full state at each node
         # pprint.pprint(value["keys"], indent=2, width=80, depth=None)
-    print("\n---\n")
+    # print("\n---\n")
 
 # Final generation
 pprint(value["generation"])
+
+# load dataset
+from datasets import load_dataset
+import random
+import time
+import os, sys
+sys.path.append(os.environ['WORKSPACE_DIR'])
+from data.dataloader import DataLoader
+from concurrent.futures import ThreadPoolExecutor
+class LangchainLoader(DataLoader):
+    # def post_process(self, batch):
+    #     conv = batch['conversation']
+    #     batch = [{'question': c[0]['content']} for c in conv]
+    #     return batch
+    def post_process(self, batch):
+        return [{'question': b} for b in batch['question']]
+
+def get_tokens_per_sec(tokens, time):
+    return tokens / time
+
+from transformers import AutoTokenizer
+tokenizer = AutoTokenizer.from_pretrained("meta-llama/Llama-3.2-3B-Instruct")
+dataloader = LangchainLoader(dataset_name="sentence-transformers/eli5", split="train[:70000]", seed=42, trust_remote_code=True, default_batch=1)
+
+trial = 30
+batch_sizes = [1, 2, 4, 8, 16, 32, 64, 128]
+for batch_size in batch_sizes:
+    dataloader.set_batch_size(new_batch_size=batch_size)
+    total_tokens_per_sec = []
+    for i in range(trial):
+        collect_generations = []
+        batch = next(dataloader)
+        
+        batch_time_start = time.time()
+        output = app.batch(batch)
+        for o in output:
+            collect_generations.append(o['generation'])
+        batch_time_end = time.time()
+        batch_time = batch_time_end - batch_time_start
+        with ThreadPoolExecutor() as executor:
+            tokens = list(executor.map(tokenizer.tokenize, collect_generations))
+        num_tokens = sum([len(t) for t in tokens])
+        tokens_per_sec = get_tokens_per_sec(num_tokens, batch_time)
+        # print("???????")
+        # print(num_tokens)
+        # print(batch_time)
+        # print(tokens_per_sec)
+        total_tokens_per_sec.append(tokens_per_sec)
+    # print(collect_generations)
+    print("----------------------------")
+    print(f"Batch size: {batch_size}")
+    assert(len(total_tokens_per_sec) == trial)
+    print(f"Tokens per second: {sum(total_tokens_per_sec) / len(total_tokens_per_sec)}")
