@@ -3,26 +3,37 @@ import os
 import networkx as nx
 import numpy as np
 import matplotlib.pyplot as plt
+import chromadb.utils.embedding_functions as embedding_functions
 
 sys.path.append(os.environ["WORKSPACE_DIR"])
 
 import ragoo
-
-from ragoo import GoogleGenerator, ChromaRetriever
+from ragoo import GoogleGenerator, ChromaRetriever, Augmenter, Retriever, VLLM
 
 
 class HippoRAG:
-    def __init__(self, embedding_function, retriever):
+    def __init__(self, docs, similarity_threshold=0.9):
+        self.passages = docs
+        self.similarity_threshold = similarity_threshold
         self.kg = nx.Graph()
-        self.p_matrix = None
-        self.ef = embedding_function
         self.noun_phrase_index = {}
-        self.similarity_threshold = 0.9
-        self.retriever = retriever
-        self.passages = []
+        self.p_matrix = None
+
+        ef = embedding_functions.GoogleGenerativeAiEmbeddingFunction(
+            api_key=os.environ["GOOGLE_KEY"]
+        )
+
+        self.retriever = ChromaRetriever(
+            collection_name="hippo_rag_documents",
+            embedding_function=ef,
+        )
+        self.retriever.collection.add(
+            documents=docs, ids=[str(i) for i in range(len(docs))]
+        )
+
         self.entity_retriever = ChromaRetriever(
             collection_name="hippo_rag_entities",
-            embedding_function=self.ef,
+            embedding_function=ef,
             metadata={"hnsw:space": "cosine"},
         )
 
@@ -49,8 +60,6 @@ class HippoRAGIndexer:
         )
 
     def initialize_passages(self):
-        self.hippo_rag.passages = self.hippo_rag.retriever.collection.get()["documents"]
-
         for passage in self.hippo_rag.passages:
             triples = self.extract_triples([passage])
             for subject, relation, obj in triples:
@@ -77,7 +86,6 @@ class HippoRAGIndexer:
 
         return triples
 
-    @ragoo.make
     def update_entities(self):
         documents = []
         ids = []
@@ -105,7 +113,6 @@ class HippoRAGIndexer:
                         node, synonym["document"], relation="synonym"
                     )
 
-    @ragoo.make
     def compute_p_matrix(self):
         self.hippo_rag.p_matrix = np.zeros(
             (len(self.hippo_rag.kg.nodes), len(self.hippo_rag.passages))
@@ -114,35 +121,28 @@ class HippoRAGIndexer:
         for i, passage in enumerate(self.hippo_rag.passages):
             passage = passage.lower()
             for node in self.hippo_rag.kg.nodes:
-                self.hippo_rag.p_matrix[
-                    self.hippo_rag.noun_phrase_index[node], i
-                ] = passage.count(node)
+                self.hippo_rag.p_matrix[self.hippo_rag.noun_phrase_index[node], i] = (
+                    passage.count(node)
+                )
 
 
-class HippoRAGRetriever:
+class HippoRAGRetriever(Retriever):
     def __init__(self, hippo_rag: HippoRAG):
         self.hippo_rag = hippo_rag
-        self.np_generator = GoogleGenerator(
-            API_KEY=os.environ["GOOGLE_KEY"],
-            system_instruction=(
-                "Extract the key noun phrases in the following question: {query}\n"
-                "Here is an example:\n"
-                "Question: 'Who developed the theory of relativity?'\n"
-                "Noun Phrases: who, developed, theory of relativity\n"
-                "Provide the noun phrases ONLY, separated by commas."
-            ),
-        )
         self.alpha = 0.5  # PPR Damping factor
 
+    def get_init_params(self):
+        return {"hippo_rag": self.hippo_rag}
+
+    def get_class_path(self):
+        return os.path.abspath(sys.modules[self.__class__.__module__].__file__)
+
+    @ragoo.make
     def get_query_nodes(self, query):
         """
         Returns the nodes that match the given query.
         """
-        response = self.np_generator(
-            f"Retrieve the key noun phrases of the following Question: {query}"
-        ).get()
-
-        noun_phrases = list(map(str.strip, response.strip().split(",")))
+        noun_phrases = list(map(str.strip, query.strip().split(",")))
         results = self.hippo_rag.entity_retriever.similarity_search(
             noun_phrases, self.hippo_rag.similarity_threshold
         )
@@ -193,27 +193,51 @@ class HippoRAGRetriever:
 
 
 class HippoRAGAlgorithm:
-    def __init__(self, embedding_function, retriever):
-        self.hippo_rag = HippoRAG(embedding_function, retriever)
+    def __init__(self, docs):
+        self.hippo_rag = HippoRAG(docs=docs)
         self.hippo_rag_indexer = HippoRAGIndexer(self.hippo_rag)
         self.hippo_rag_retriever = HippoRAGRetriever(self.hippo_rag)
+        self.np_generator = GoogleGenerator(
+            API_KEY=os.environ["GOOGLE_KEY"],
+            system_instruction=(
+                "Extract the key noun phrases in the following question: {query}\n"
+                "Here is an example:\n"
+                "Question: 'Who developed the theory of relativity?'\n"
+                "Noun Phrases: who, developed, theory of relativity\n"
+                "Provide the noun phrases ONLY, separated by commas."
+            ),
+        )
+        self.augmenter = Augmenter()
+        self.llm = VLLM(model="meta-llama/Llama-3.2-1B-Instruct")
 
-    def __call__(self, query, k):
-        query_nodes = self.hippo_rag_retriever.get_query_nodes(query)
-        ranked_nodes = self.hippo_rag_retriever.personalized_pagerank(query_nodes).get()
-        return self.hippo_rag_retriever.retrieve(ranked_nodes, k)
+    def __call__(self, query, k=5):
+        subbed_query = self.augmenter.regex_sub(query, r"[^a-zA-Z0-9 '-]", "")
+        formatted_prompt = self.augmenter.format(
+            subbed_query, "Retrieve the key noun phrases of the following question: {}"
+        )
+
+        noun_phrases = self.np_generator(formatted_prompt)
+        query_nodes = self.hippo_rag_retriever.get_query_nodes(noun_phrases)
+        ranked_nodes = self.hippo_rag_retriever.personalized_pagerank(query_nodes)
+
+        retrieved_passages = self.hippo_rag_retriever.retrieve(ranked_nodes, k)
+        formatted_passages = self.augmenter.format(retrieved_passages, "Passage: {}")
+        combined_passages = self.augmenter.join(formatted_passages, "\n\n")
+
+        query_prompt = self.augmenter.concat(combined_passages, "\n\nQuery: {}")
+        formatted_query = self.augmenter.format(query_prompt, subbed_query)
+        final_prompt = self.augmenter.concat(formatted_query, "\n\nAnswer:")
+
+        return self.llm.generate(final_prompt)
 
     def index(self):
         self.hippo_rag_indexer.initialize_passages()
-        self.hippo_rag_indexer.update_entities().get()
-        self.hippo_rag_indexer.compute_p_matrix().get()
+        self.hippo_rag_indexer.update_entities()
+        self.hippo_rag_indexer.compute_p_matrix()
         self.hippo_rag_indexer.add_synonymy_edges()
 
-    def get_kg(self):
-        return self.hippo_rag.kg
-
     def show_graph(self):
-        graph = self.get_kg()
+        graph = self.hippo_rag.kg
         pos = nx.spring_layout(graph)
         nx.draw(graph, pos, with_labels=True)
         edge_labels = nx.get_edge_attributes(graph, "relation")
