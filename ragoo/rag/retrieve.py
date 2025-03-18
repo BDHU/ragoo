@@ -127,16 +127,18 @@ class ChromaRetriever(Retriever):
         self,
         queries: Union[str, List[str]],
         threshold: float = 0.5,
+        fallback_k: int = 3,
     ) -> List[List[dict]]:
         """
         Perform similarity search on one or more query texts and return a deduplicated list of results.
+        If no results meet the threshold for a query, return the fallback k most similar results.
 
         Args:
             queries (str or List[str]): The query text(s).
             threshold (float): Minimum cosine similarity (default 0.5).
 
         Returns:
-            List[dict]: A flattened list of unique result dictionaries.
+            List[List[dict]]: A list (for each query) of result dictionaries.
         """
         if isinstance(queries, str):
             queries = [queries]
@@ -147,15 +149,29 @@ class ChromaRetriever(Retriever):
             include=["documents", "distances"],
         )
 
+        fallback_k = min(fallback_k, self.collection.count())
         filtered_results = []
-        for query, docs, distances, ids in zip(queries, results["documents"], results["distances"], results["ids"]):
-            filtered_results.append(
-                [
+        for docs, distances, ids in zip(
+            results["documents"], results["distances"], results["ids"]
+        ):
+            filtered = [
+                {"id": doc_id, "document": doc, "similarity": 1 - distance}
+                for doc, distance, doc_id in zip(docs, distances, ids)
+                if (1 - distance) >= threshold
+            ]
+            # If no results pass the threshold, return the fallback: the top fallback_k closest results.
+            if not filtered:
+                sorted_results = sorted(
+                    zip(docs, distances, ids),
+                    key=lambda x: 1 - x[1],
+                    reverse=True,
+                )
+                fallback = [
                     {"id": doc_id, "document": doc, "similarity": 1 - distance}
-                    for doc, distance, doc_id in zip(docs, distances, ids)
-                    if (1 - distance) >= threshold
+                    for doc, distance, doc_id in sorted_results
                 ]
-            )
+                filtered = fallback[:fallback_k]
+            filtered_results.append(filtered)
 
         return filtered_results
 
