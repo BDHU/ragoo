@@ -6,9 +6,11 @@ sys.path.append(os.environ["WORKSPACE_DIR"])
 
 from algorithms.hipporag import HippoRAGAlgorithm
 
+def sub(text):
+    return re.sub(r"[^a-zA-Z0-9 '-]", "", text)
 
 passages = [
-    re.sub(r"[^a-zA-Z0-9 '-]", "", passage)
+    sub(passage)
     for passage in [
         "Professor Thomas at Stanford University is a neuroscientist studying Alzheimer's disease.",
         "Alzheimer's disease is a neurodegenerative condition affecting millions worldwide.",
@@ -20,8 +22,9 @@ passages = [
     ]
 ]
 
+query = "Retrieve the key noun phrases of the following question: Why are so many baby animals fuzzy Babies of mammalian species I'm thinking ducks bears kittens etc are all fuzzier when they're young Anyone know why"
 result = HippoRAGAlgorithm(docs=passages)(
-    query="Which Stanford professor studies the neuroscience of Alzheimer's?"
+    query=sub(query)
 )
 print("========================")
 print("Result:", result)
