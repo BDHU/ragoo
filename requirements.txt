@@ -25,3 +25,4 @@ langchain-ollama
 langchain-openai
 duckduckgo-search
 scipy
+datasets

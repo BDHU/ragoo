@@ -103,7 +103,7 @@ class VLLM(Generator):
         """
         Generate text from the vLLM model. All params forwarded to vllm.LLM.generate.
         """
-        output = self.llm.generate(*args, **kwargs)
+        output = self.llm.generate(*args, use_tqdm=False, **kwargs)
         return output
 
     @make
@@ -115,5 +115,5 @@ class VLLM(Generator):
         """
         Chat with the vLLM model. All params forwarded to vllm.LLM.chat.
         """
-        output = self.llm.chat(*args, **kwargs)
+        output = self.llm.chat(*args, use_tqdm=False, **kwargs)
         return output

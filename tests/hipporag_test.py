@@ -20,10 +20,8 @@ passages = [
     ]
 ]
 
-hrag = HippoRAGAlgorithm(docs=passages)
-hrag.index()
-
-result = hrag(query="Which Stanford professor studies the neuroscience of Alzheimer's?")
-
+result = HippoRAGAlgorithm(docs=passages)(
+    query="Which Stanford professor studies the neuroscience of Alzheimer's?"
+)
 print("========================")
 print("Result:", result)
