@@ -3,7 +3,7 @@ import os
 import networkx as nx
 import numpy as np
 import matplotlib.pyplot as plt
-import chromadb.utils.embedding_functions as embedding_functions
+from . import prompts
 
 workspace_dir = os.environ["WORKSPACE_DIR"]
 sys.path.append(workspace_dir)
@@ -39,37 +39,22 @@ class HippoRAGIndexer:
 
         self.triple_generator = GoogleGenerator(
             API_KEY=os.environ["GOOGLE_KEY"],
-            system_instruction=(
-                "Extract key noun phrases and relationships in the form of triples (subject, relation, object):\n"
-                "Here are a few examples:\n"
-                "Passage: 'Albert Einstein developed the theory of relativity.'\n"
-                "Triples:\n"
-                "Albert Einstein, developed, theory of relativity\n\n"
-                "Passage: 'Marie Curie discovered radium and polonium.'\n"
-                "Triples:\n"
-                "Marie Curie, discovered, radium\n"
-                "Marie Curie, discovered, polonium\n\n"
-                "Passage: 'Isaac Newton formulated the laws of motion.'\n"
-                "Triples:\n"
-                "Isaac Newton, formulated, laws of motion"
-            ),
+            system_instruction=prompts.triple_gen_system_instruction,
         )
 
-    def initialize_passages(self):
-        for passage in self.passages:
-            triples = self.extract_triples(passage)
-            for subject, relation, obj in triples:
+    def initialize_passages(self, batch_size=3):
+        for i in range(0, len(self.passages), batch_size):
+            batch = self.passages[i : i + batch_size]
+            batch_triples = self.extract_triples(batch)
+            for subject, relation, obj in batch_triples:
                 self.kg.add_edge(subject, obj, relation=relation)
 
-    def extract_triples(self, passage):
+    def extract_triples(self, passages):
         response = (
             self.triple_generator(
-                f"""
-        Extract triples from the following passage:
-        Passage: {passage}
-        Reply with the triples only. Do NOT mention if its inferred or not. 
-        Triples:
-        """
+                prompts.triple_gen_template_prompt.format(
+                    "\n\nPassage: ".join(passages)
+                )
             )
             .get()
             .strip()
@@ -78,10 +63,12 @@ class HippoRAGIndexer:
         triples = []
 
         for line in lines:
-            if line.strip():
+            line = line.strip()
+            if line:
                 try:
-                    triple = tuple(map(str.strip, line.split(",")))
-                    triples.append(tuple(map(str.lower, triple)))
+                    triple = tuple(map(lambda s: s.strip().lower(), line.split(",")))
+                    if len(triple) == 3:
+                        triples.append(triple)
                 except ValueError:
                     continue
 
@@ -227,16 +214,16 @@ class HippoRAGRetriever(Retriever):
 
 
 class HippoRAGAlgorithm:
-    def __init__(self, docs):
+    def __init__(self, docs, similarity_threshold=0.8):
         self.passages = docs
-        self.similarity_threshold = 0.9
         self.kg = nx.Graph()
         self.noun_phrase_index = {}
         self.p_matrix = None
+        self.similarity_threshold = similarity_threshold
 
         self.indexer = HippoRAGIndexer(
             passages=self.passages,
-            similarity_threshold=self.similarity_threshold,
+            similarity_threshold=similarity_threshold,
             kg=self.kg,
             noun_phrase_index=self.noun_phrase_index,
         )
@@ -245,7 +232,7 @@ class HippoRAGAlgorithm:
 
         self.retriever = HippoRAGRetriever(
             passages=self.passages,
-            similarity_threshold=self.similarity_threshold,
+            similarity_threshold=similarity_threshold,
             kg=self.kg,
             noun_phrase_index=self.noun_phrase_index,
             p_matrix=self.p_matrix,
@@ -255,17 +242,11 @@ class HippoRAGAlgorithm:
         self.llm = VLLM(model="meta-llama/Llama-3.2-1B-Instruct")
         self.np_generator = GoogleGenerator(
             API_KEY=os.environ["GOOGLE_KEY"],
-            system_instruction=(
-                "Extract the key noun phrases in the following question: {query}\n"
-                "Here is an example:\n"
-                "Question: 'Who developed the theory of relativity?'\n"
-                "Noun Phrases: who, developed, theory of relativity\n"
-                "Provide the noun phrases ONLY, separated by commas."
-            ),
+            system_instruction=prompts.noun_phrase_system_instruction,
         )
 
     def __call__(self, query, k=5):
-        subbed_query = self.augmenter.regex_sub(query, r"[^a-zA-Z0-9 '-]", "")
+        subbed_query = self.augmenter.regex_sub(query, r"[^a-zA-Z0-9 '-,.]", "")
         formatted_prompt = self.augmenter.format(
             subbed_query, "Retrieve the key noun phrases of the following question: {}"
         )

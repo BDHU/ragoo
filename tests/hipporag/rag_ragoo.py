@@ -6,24 +6,12 @@ import os
 sys.path.append(os.environ["WORKSPACE_DIR"])
 
 import ragoo
-from algorithms.hipporag import HippoRAGAlgorithm
+from algorithms.hipporag.hipporag import HippoRAGAlgorithm
+from baseline import passages
 
 
 def run(query):
-    docs = [
-        re.sub(r"[^a-zA-Z0-9 ']", "", passage)
-        for passage in [
-            "Professor Thomas at Stanford University is a neuroscientist studying Alzheimer's disease.",
-            "Alzheimer's disease is a neurodegenerative condition affecting millions worldwide.",
-            "The World Cup is a global soccer competition held every four years.",
-            "The 2026 World Cup will be hosted by the United States, Canada, and Mexico.",
-            "Stanford University is located in California.",
-            "California is a state in the United States known for its notable stadiums, such as Los Angeles Stadium.",
-            "Los Angeles Stadium will host the FIFA World Cup 2026 fixtures, including five group stage matches, two Round of 32 ties, and a quarter-final.",
-        ]
-    ]
-
-    return HippoRAGAlgorithm(docs)(query=query)
+    return HippoRAGAlgorithm(passages, 0.75)(query=query)
 
 
 if __name__ == "__main__":
@@ -35,7 +23,7 @@ if __name__ == "__main__":
     import orchestration.orchestrator as orchestrator
 
     workspace_dir = os.environ["WORKSPACE_DIR"]
-    server_script = f""". ~/miniconda3/etc/profile.d/conda.sh && conda activate ragoo && export WORKSPACE_DIR={os.environ['WORKSPACE_DIR']} && export GOOGLE_KEY={os.environ['GOOGLE_KEY']}"""
+    server_script = f""". ~/miniconda/etc/profile.d/conda.sh && conda activate ragoo && export WORKSPACE_DIR={os.environ['WORKSPACE_DIR']} && export GOOGLE_KEY={os.environ['GOOGLE_KEY']}"""
     orchestrator.run(
         rag_calling,
         config_path=workspace_dir + "/tests/hipporag/config.json",

@@ -13,7 +13,7 @@ from tests.hipporag import baseline
 from tests.benchmarks.benchmark_utils import plot_line_results
 
 if __name__ == "__main__":
-    regex = r"[^a-zA-Z0-9 '-]"
+    regex = r"[^a-zA-Z0-9 '-,.]"
 
     channel = grpc.insecure_channel(f"localhost:{utils.SCHEDULER_PORT}")
     stub = scheduler_pb2_grpc.SchedulerStub(channel)
@@ -38,7 +38,7 @@ if __name__ == "__main__":
                     },
                     {"args": [], "kwargs": {}},
                     {"args": [], "kwargs": {}},
-                    {"args": [0.5], "kwargs": {}},
+                    {"args": [0.75], "kwargs": {}},
                     {"args": [], "kwargs": {}},
                     {"args": [], "kwargs": {}},
                     {"args": [5], "kwargs": {}},
@@ -53,7 +53,7 @@ if __name__ == "__main__":
 
             stub.RunRAG(scheduler_pb2.Request(payload=json.dumps(params)))
 
-        time.sleep(batch_size + 20)
+        time.sleep(batch_size + 25)
 
     request_metrics = json.loads(
         stub.GetRequestMetrics(scheduler_pb2.Request(payload="")).payload
@@ -61,28 +61,26 @@ if __name__ == "__main__":
     print(request_metrics)
 
     sorted_requests = sorted(request_metrics.items(), key=lambda x: int(x[0]))
-    batch_total_times = []
+    batch_times = []
     current_index = 0
 
     for batch_size in batch_sizes:
-        batch_items = sorted_requests[current_index: current_index + batch_size]
-        
-        start_times = [metrics["start_time"] for _, metrics in batch_items]
-        end_times = [metrics["end_time"] for _, metrics in batch_items]
-        
-        batch_time = max(end_times) - min(start_times)
-        batch_total_times.append(batch_time)
-        
+        batch_items = sorted_requests[current_index : current_index + batch_size]
+
+        batch_time = max([metrics["end_time"] for _, metrics in batch_items]) - min(
+            [metrics["start_time"] for _, metrics in batch_items]
+        )
+        batch_times.append(batch_time)
+
         current_index += batch_size
 
-    print("Batch Sizes:", batch_sizes)
-    print("Batch Total Processing Times:", batch_total_times)
+    print(f"Batch Sizes: {batch_sizes}\nBatch Total Processing Times: {batch_times}")
 
     plot_line_results(
         x_values=batch_sizes,
-        series_list=[{"label": "Batch Total Time (s)", "values": batch_total_times}],
+        series_list=[{"label": "Batch Total Time (s)", "values": batch_times}],
         title="HippoRAG Latency (RAGOO)",
         x_label="Batch Size",
         y_label="Total Time (s)",
-        filename="batch_total_time.png",
+        filename="ragoo_hr_batch_latency.png",
     )
