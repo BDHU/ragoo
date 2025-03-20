@@ -42,6 +42,7 @@ _ = vector_store.add_documents(documents=all_splits)
 prompt = hub.pull("rlm/rag-prompt")
 print(prompt)
 
+
 # Define state for application
 class State(TypedDict):
     question: str

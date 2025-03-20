@@ -19,12 +19,12 @@ if project_root not in sys.path:
 import logging
 
 output_dir = os.environ["WORKSPACE_DIR"]
-SCHEDULER_LOG_FILENAME = f"{output_dir}/log/node.log"
+NODE_LOG_FILENAME = f"{output_dir}/log/node.log"
 os.makedirs(os.path.dirname(f"{output_dir}/log/"), exist_ok=True)
-if os.path.exists(SCHEDULER_LOG_FILENAME):
-    os.remove(SCHEDULER_LOG_FILENAME)
+if os.path.exists(NODE_LOG_FILENAME):
+    os.remove(NODE_LOG_FILENAME)
 logging.basicConfig(
-    filename=SCHEDULER_LOG_FILENAME,
+    filename=NODE_LOG_FILENAME,
     level=logging.INFO,
     filemode="a",
 )
@@ -51,7 +51,6 @@ class Node:
     def __init__(self):
         self.scheduler_address = f"{sys.argv[2]}:{utils.SCHEDULER_PORT}"
         self.server, self.node_frontend, self.server_address = launch_server()
-        logging.info(f"[NODE {self.server_address}]: Server started. Scheduler address should be {self.scheduler_address}")
         self.initialize_component()
         self.register_server()
 
@@ -68,7 +67,6 @@ class Node:
             )
         except:
             logging.exception(f"[NODE {self.server_address}]: Failed to initialize component {RAGComponent}")
-            raise Exception(f"Failed to initialize component {RAGComponent}")
         logging.info(f"[NODE {self.server_address}]: Initialized component {self.rag_component}")
         self.node_id = str(parameters["calling_obj_id"])
 
@@ -133,6 +131,7 @@ def launch_server() -> Tuple[grpc.Server, NodeFront, str]:
     node_server = NodeFront()
     server, server_port = start_server(node_server)
     server_address = f"{utils.get_ip_address()}:{server_port}"
+    logging.info(f"[NODE {server_address}]: Server started.")
     return server, node_server, server_address
 
 

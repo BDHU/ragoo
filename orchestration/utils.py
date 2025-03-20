@@ -1,6 +1,5 @@
 import dill
 import socket
-import urllib.parse
 
 SCHEDULER_PORT = 50055
 MODE_TYPES = ["replication", "partition"]
