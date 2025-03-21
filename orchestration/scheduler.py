@@ -56,7 +56,7 @@ class SchedulerFront(scheduler_pb2_grpc.SchedulerServicer):
         logging.info(f"[SCH]: Received RAG request {request_id}: {request_info}")
         self.id_to_time[request_id] = {"start_time": time.monotonic(), "end_time": None}
         return node_pb2.Response(payload="")
-    
+
     def GetRequestMetrics(self, request, context):
         return node_pb2.Response(payload=json.dumps(self.id_to_time))
 
@@ -112,41 +112,71 @@ class Scheduler:
 
         logging.info("[SCH]: All node servers have registered...")
 
-        self.id_to_stage = {}
+        self.id_to_pipeline_stage = {}
         self.id_to_parameters = {}
+
+        self.loop_mode = True
+        if self.loop_mode:
+            self.id_to_count = defaultdict(lambda: 1)
+            # TODO: Pass condition and max loop count...
+            self.loop_count = 5
+            self.end_condition = lambda output: "So the answer is:" in output
+
+    def _intialize_request(self, request):
+        request_id = request["request_id"]
+        if request_id not in self.id_to_pipeline_stage:
+            self.id_to_pipeline_stage[request_id] = -1
+            self.id_to_parameters[request_id] = request["parameters"]
+        return request_id
+
+    def _process_pipeline_stage(self, request, request_id, pipeline_stage):
+        prev_output = (
+            request["query"]
+            if pipeline_stage == 0
+            and (
+                not self.loop_mode
+                or (self.loop_mode and self.id_to_count[request_id] == 1)
+            )
+            else request["output"]
+        )
+        self.process(
+            request_id,
+            prev=prev_output,
+            parameters=self.id_to_parameters[request_id][pipeline_stage],
+            operation=self.computation_graph[pipeline_stage],
+        )
+
+    def _handle_completed_request(self, request, request_id):
+        output = request['output']
+        if self.loop_mode and self.id_to_count[request_id] < self.loop_count and not self.end_condition(output):
+            self.id_to_count[request_id] += 1
+            self.id_to_pipeline_stage[request_id] = -1
+            self.scheduler_frontend.request_queue.put(request)
+        else:
+            end_time = time.monotonic()
+            self.scheduler_frontend.id_to_time[request_id]["end_time"] = end_time
+            total_time = (
+                end_time - self.scheduler_frontend.id_to_time[request_id]["start_time"]
+            )
+            logging.info(
+                f"[SCH]: Finished request {request_id} in {total_time:.4f} seconds. Output: {output}"
+            )
 
     def run(self):
         while True:
             requests = self.scheduler_frontend.return_requests()
             for request in requests:
                 logging.info(f"[SCH]: Running request {request}")
-                request_id = request["request_id"]
-                if request_id not in self.id_to_stage:
-                    self.id_to_stage[request_id] = -1
-                    self.id_to_parameters[request_id] = request["parameters"]
+                request_id = self._intialize_request(request)
 
-                self.id_to_stage[request_id] += 1
-                pipeline_stage = self.id_to_stage[request_id]
+                self.id_to_pipeline_stage[request_id] += 1
+                pipeline_stage = self.id_to_pipeline_stage[request_id]
                 if pipeline_stage >= len(self.computation_graph):
-                    end_time = time.monotonic()
-                    self.scheduler_frontend.id_to_time[request_id]["end_time"] = end_time
-                    total_time = end_time - self.scheduler_frontend.id_to_time[request_id]["start_time"]
-                    logging.info(
-                        f"[SCH]: Finished request {request_id} in {total_time:.4f} seconds. Output: {request['output']}",
-                    )
+                    self._handle_completed_request(request, request_id)
                 else:
-                    self.process(
-                        request_id,
-                        prev=(
-                            request["query"]
-                            if pipeline_stage == 0
-                            else request["output"]
-                        ),
-                        parameters=self.id_to_parameters[request_id][pipeline_stage],
-                        operation=self.computation_graph[pipeline_stage],
-                    )
+                    self._process_pipeline_stage(request, request_id, pipeline_stage)
 
-    def format(self, request_id, prev, parameters, operation):
+    def _format_request(self, request_id, prev, parameters, operation):
         return json.dumps(
             {
                 "request_id": request_id,
@@ -161,21 +191,7 @@ class Scheduler:
             }
         )
 
-    def process(self, request_id, prev, parameters, operation):
-        addresses = self.get_addresses(str(operation["calling_obj_id"]))
-        logging.info(
-            f"[SCH]: Processing stage {self.id_to_stage[request_id]} for request {request_id} on addresses {addresses}",
-        )
-        for address in addresses:
-            with grpc.insecure_channel(address) as channel:
-                stub = node_pb2_grpc.NodeStub(channel)
-                request_payload = self.format(request_id, prev, parameters, operation)
-                stub.RecvRequest(node_pb2.Request(payload=request_payload))
-                logging.info(
-                    f"[SCH]: Sent request to {address} with payload: {request_payload}",
-                )
-
-    def get_addresses(self, node_id) -> list:
+    def _get_addresses(self, node_id) -> list:
         servers = self.scheduler_frontend.id_to_servers.get(node_id, [])
         mode = self.scheduler_frontend.modes[node_id]
         if mode == utils.MODE_TYPES[0]:
@@ -185,6 +201,22 @@ class Scheduler:
         raise ValueError(
             f"Invalid mode '{mode}' for node {node_id}. Expected 'replication' or 'partition'."
         )
+
+    def process(self, request_id, prev, parameters, operation):
+        addresses = self._get_addresses(str(operation["calling_obj_id"]))
+        logging.info(
+            f"[SCH]: Processing stage {self.id_to_pipeline_stage[request_id]} for request {request_id} on addresses {addresses}",
+        )
+        for address in addresses:
+            with grpc.insecure_channel(address) as channel:
+                stub = node_pb2_grpc.NodeStub(channel)
+                request_payload = self._format_request(
+                    request_id, prev, parameters, operation
+                )
+                stub.RecvRequest(node_pb2.Request(payload=request_payload))
+                logging.info(
+                    f"[SCH]: Sent request to {address} with payload: {request_payload}",
+                )
 
 
 def launch_server() -> Tuple[grpc.Server, SchedulerFront]:

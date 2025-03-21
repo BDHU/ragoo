@@ -65,9 +65,9 @@ if __name__ == "__main__":
         x_values=batch_sizes,
         series_list=[
             {"label": "HippoRAG", "values": hr_execution_time},
-            {"label": "Replicated HippoRAG", "values": replicated_hr_execution_time},
+            {"label": "HippoRAG (RAGOO)", "values": replicated_hr_execution_time},
             {
-                "label": "Orchestrated Replicated HippoRAG (RAGOO)",
+                "label": "Orchestrated HippoRAG (RAGOO)",
                 "values": orchestrated_hr_execution_time,
             },
         ],
