@@ -11,7 +11,7 @@ sys.path.append(os.environ["WORKSPACE_DIR"])
 import tests
 from vllm import LLM
 from tests.benchmarks import benchmark_utils
-
+from data.dataloader import load_c4_articles
 
 # Utils
 def get_sampling_params(output_token_count):
@@ -290,7 +290,7 @@ def main():
     args = parser.parse_args()
     if args.type == "batching":
         max_batch = args.max_batch
-        c4_articles = benchmark_utils.load_c4_articles(
+        c4_articles = load_c4_articles(
             args.c4_dir, max_articles=max_batch
         )
         batch_experiment(
@@ -301,7 +301,7 @@ def main():
         )
     elif args.type == "context_length":
         context_len = args.context_length
-        c4_articles = benchmark_utils.load_c4_articles(
+        c4_articles = load_c4_articles(
             args.c4_dir, max_articles=args.num_articles
         )
         llm = LLM(

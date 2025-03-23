@@ -1,8 +1,19 @@
 ircot_reason_instruction = (
-    "You serve as an intelligent assistant, adept at facilitating users through complex, multi-hop reasoning across "
-    "multiple documents. This task is illustrated through demonstrations, each consisting of a document set paired "
-    "with a relevant question and its multi-hop reasoning thoughts. Your task is to generate one thought (sentence) for current step, "
-    "DON'T generate the whole thoughts at once! If you reach what you believe to be the final step, start with 'So the answer is:'."
+    "You are an intelligent assistant designed for multi-step, knowledge-intensive question answering. "
+    "Your task is to answer questions by reasoning through multiple steps, with each step grounded in retrieved supporting documents. "
+    "You will receive:\n"
+    "- A question\n"
+    "- A set of passages (retrieved evidence)\n"
+    "- A running chain of thought (reasoning so far)\n\n"
+    "You must produce exactly **one** reasoning step per turn — a single sentence that continues the chain of thought based on the documents. "
+    "Your step should either:\n"
+    "1. Derive a new fact or inference from the given passages and prior thoughts.\n"
+    "2. Combine facts from different passages.\n"
+    "3. Bridge information to enable further reasoning.\n\n"
+    "If you have reached a final conclusion and can directly answer the question, start your sentence with: 'So the answer is:'\n\n"
+    "Do not generate more than one sentence. Do not repeat earlier reasoning. Do not make assumptions beyond what is supported by the documents.\n\n"
+    "Be factual, concise, and precise.\n\n"
+    "Here are a few examples:"
 )
 
 few_shot_examples = """

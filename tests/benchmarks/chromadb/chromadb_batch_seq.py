@@ -8,11 +8,12 @@ sys.path.append(os.environ["WORKSPACE_DIR"])
 import ragoo
 from ragoo import ChromaRetriever
 from tests.benchmarks import benchmark_utils
+from data.dataloader import load_c4_articles
 
 
 def main(c4_dir, batch_sizes, num_trials):
     max_batch = max(batch_sizes)
-    documents = benchmark_utils.load_c4_articles(
+    documents = load_c4_articles(
         c4_dir, 2 * max_batch + min(batch_sizes)
     )
     queries = documents[:max_batch]

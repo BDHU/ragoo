@@ -15,14 +15,15 @@ ircot.add_docs(documents=baseline.passages)
 
 batch_times = []
 batch_sizes = baseline.batch_sizes
+count = 0
 for batch_size in batch_sizes:
     baseline.dataloader.set_batch_size(new_batch_size=batch_size)
     queries = baseline.dataloader.get_random_batch(batch_size=batch_size)
-    time.sleep(15)
     start = time.monotonic()
     for query in queries:
-        result = ircot(query=query)
+        result = ircot(query=query, request_id=count)
         print("Result:", result)
+        count += 1
     end = time.monotonic()
     batch_times.append(end - start)
     print("========================")

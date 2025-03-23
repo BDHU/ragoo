@@ -10,7 +10,7 @@ import chromadb.utils.embedding_functions as embedding_functions
 
 import ragoo
 from ragoo import ChromaRetriever, Augmenter, VLLM
-from tests.benchmarks.benchmark_utils import load_c4_articles
+from data.dataloader import load_c4_articles
 
 
 @ragoo.make

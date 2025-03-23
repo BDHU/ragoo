@@ -1,20 +1,36 @@
+import gzip
+import json
+import os
 from typing import Any, Mapping
 
 from datasets import load_dataset
 import random
 from concurrent.futures import ThreadPoolExecutor
 
-SUPPORTED_DATASETS = ['lmsys/lmsys-chat-1m', 'sentence-transformers/eli5']
+SUPPORTED_DATASETS = ["lmsys/lmsys-chat-1m", "sentence-transformers/eli5"]
+
 
 class DataLoader:
-    def __init__(self, dataset_name=None, split=None, trust_remote_code=True, default_batch=1, seed=42, **kwargs: Mapping[str, Any]):
+    def __init__(
+        self,
+        dataset_name=None,
+        split=None,
+        trust_remote_code=True,
+        default_batch=1,
+        seed=42,
+        **kwargs: Mapping[str, Any],
+    ):
         if dataset_name not in SUPPORTED_DATASETS:
-            raise ValueError(f"Dataset {dataset_name} not supported currently. Supported datasets are: {SUPPORTED_DATASETS}")
+            raise ValueError(
+                f"Dataset {dataset_name} not supported currently. Supported datasets are: {SUPPORTED_DATASETS}"
+            )
         random.seed(seed)
-        self.dataset = load_dataset(dataset_name, split=split, trust_remote_code=trust_remote_code, *kwargs)
+        self.dataset = load_dataset(
+            dataset_name, split=split, trust_remote_code=trust_remote_code, *kwargs
+        )
         self.dataset = self.dataset.shuffle(seed=seed)
         self.default_batch = default_batch
-        assert(default_batch > 0)
+        assert default_batch > 0
         self.index = 0
 
     def get_random_batch(self, batch_size=1):
@@ -22,25 +38,24 @@ class DataLoader:
         random_indices = random.sample(range(len(self.dataset)), batch_size)
         random_batch = self.dataset.select(random_indices)
         return self.post_process(random_batch)
-    
+
     def set_batch_size(self, new_batch_size=1):
         """Set the default batch size for the DataLoader."""
-        assert(new_batch_size > 0)
+        assert new_batch_size > 0
         self.default_batch = new_batch_size
-    
+
     def __iter__(self):
         return self
-    
+
     def __next__(self):
         if self.index >= len(self.dataset):
             self.index = 0
             raise StopIteration
         else:
-            batch = self.dataset[self.index:self.index+self.default_batch]
+            batch = self.dataset[self.index : self.index + self.default_batch]
             self.index += self.default_batch
             return self.post_process(batch)
-    
-        
+
     def post_process(self, batch):
         """
         Process the batch before returning it. By default, simply return the
@@ -48,3 +63,51 @@ class DataLoader:
         this method.
         """
         return batch
+
+
+# C4: Realnewslike
+
+
+def load_c4_articles(c4_dir="/home/luis/c4/realnewslike", max_articles=None, processing=None):
+    articles = []
+    c4_files = [
+        os.path.join(c4_dir, fname)
+        for fname in os.listdir(c4_dir)
+        if fname.endswith(".json.gz")
+    ]
+
+    for fpath in c4_files:
+        with gzip.open(fpath, mode="rt", encoding="utf-8") as fin:
+            for line in fin:
+                try:
+                    data = json.loads(line)
+                    text = data.get("text", "").strip()
+                    if text:
+                        if processing:
+                            text = processing(text)
+                        articles.append(text)
+                        if max_articles and len(articles) >= max_articles:
+                            return articles
+                except json.JSONDecodeError:
+                    continue
+    return articles
+
+
+def iter_c4_articles(c4_dir):
+    c4_files = sorted(
+        [
+            os.path.join(c4_dir, fname)
+            for fname in os.listdir(c4_dir)
+            if fname.endswith(".json.gz")
+        ]
+    )
+    for fpath in c4_files:
+        with gzip.open(fpath, mode="rt", encoding="utf-8") as fin:
+            for line in fin:
+                try:
+                    data = json.loads(line)
+                    text = data.get("text", "").strip()
+                    if text:
+                        yield text
+                except json.JSONDecodeError:
+                    continue

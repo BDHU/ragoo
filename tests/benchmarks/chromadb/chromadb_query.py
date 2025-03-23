@@ -8,6 +8,7 @@ sys.path.append(os.environ["WORKSPACE_DIR"])
 import ragoo
 from ragoo import ChromaRetriever
 from tests.benchmarks import benchmark_utils
+from data.dataloader import load_c4_articles, iter_c4_articles
 
 
 def main(c4_dir, batch_size, num_trials, num_queries, hnsw_space, n_results):
@@ -23,8 +24,8 @@ def main(c4_dir, batch_size, num_trials, num_queries, hnsw_space, n_results):
         series_results[(n, "batched")] = []
         series_results[(n, "unbatched")] = []
 
-    queries = benchmark_utils.load_c4_articles(c4_dir, num_queries)
-    c4_generator = benchmark_utils.iter_c4_articles(c4_dir)
+    queries = load_c4_articles(c4_dir, num_queries)
+    c4_generator = iter_c4_articles(c4_dir)
     total_docs_so_far = 0
 
     while True:

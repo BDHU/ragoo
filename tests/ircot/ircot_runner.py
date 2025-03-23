@@ -17,6 +17,7 @@ if __name__ == "__main__":
     stub = scheduler_pb2_grpc.SchedulerStub(channel)
 
     batch_sizes = baseline.batch_sizes
+    count = 0
     for batch_size in batch_sizes:
         baseline.dataloader.set_batch_size(new_batch_size=batch_size)
         queries = baseline.dataloader.get_random_batch(batch_size=batch_size)
@@ -24,13 +25,13 @@ if __name__ == "__main__":
             params = {
                 "query": query,
                 "parameters": [
-                    {"args": [], "kwargs": {"n_results": 3}},
-                    {"args": [query], "kwargs": {}},
+                    {"args": [], "kwargs": {"n_results": 4, "include": ["documents"]}},
+                    {"args": [query, count], "kwargs": {}},
                     {"args": [], "kwargs": {}},
-                    {"args": [], "kwargs": {}},
+                    {"args": [count], "kwargs": {}},
                 ],
             }
-
+            count += 1
             stub.RunRAG(scheduler_pb2.Request(payload=json.dumps(params)))
 
         time.sleep(60)

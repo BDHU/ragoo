@@ -6,13 +6,13 @@ import grpc
 
 sys.path.append(os.environ["WORKSPACE_DIR"])
 
-import tests.benchmarks.benchmark_utils as benchmark_utils
+from data.dataloader import load_c4_articles
 from orchestration.protos import scheduler_pb2_grpc, scheduler_pb2
 from orchestration import utils
 
 if __name__ == "__main__":
     batches = [2, 4, 8, 16, 32, 64]
-    articles = benchmark_utils.load_c4_articles(
+    articles = load_c4_articles(
         "/home/luis/c4/realnewslike", sum(batches)
     )
 

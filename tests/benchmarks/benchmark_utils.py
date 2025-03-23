@@ -66,52 +66,6 @@ def plot_bar_results(
     plt.show()
 
 
-# Load C4 Articles
-
-
-def load_c4_articles(c4_dir, max_articles):
-    articles = []
-    c4_files = [
-        os.path.join(c4_dir, fname)
-        for fname in os.listdir(c4_dir)
-        if fname.endswith(".json.gz")
-    ]
-
-    for fpath in c4_files:
-        with gzip.open(fpath, mode="rt", encoding="utf-8") as fin:
-            for line in fin:
-                try:
-                    data = json.loads(line)
-                    text = data.get("text", "").strip()
-                    if text:
-                        articles.append(text)
-                        if max_articles and len(articles) >= max_articles:
-                            return articles
-                except json.JSONDecodeError:
-                    continue
-    return articles
-
-
-def iter_c4_articles(c4_dir):
-    c4_files = sorted(
-        [
-            os.path.join(c4_dir, fname)
-            for fname in os.listdir(c4_dir)
-            if fname.endswith(".json.gz")
-        ]
-    )
-    for fpath in c4_files:
-        with gzip.open(fpath, mode="rt", encoding="utf-8") as fin:
-            for line in fin:
-                try:
-                    data = json.loads(line)
-                    text = data.get("text", "").strip()
-                    if text:
-                        yield text
-                except json.JSONDecodeError:
-                    continue
-
-
 # Retrieval
 
 

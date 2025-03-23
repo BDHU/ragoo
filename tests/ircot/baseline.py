@@ -5,7 +5,7 @@ import os
 
 sys.path.append(os.environ["WORKSPACE_DIR"])
 
-from data.dataloader import DataLoader
+from data.dataloader import DataLoader, load_c4_articles
 from tests.benchmarks.benchmark_utils import plot_line_results
 
 
@@ -23,37 +23,11 @@ dataloader = IRCoTLoader(
 )
 
 
-def sub(text):
-    return re.sub(r"[^a-zA-Z0-9 '-,.]", "", text)
-
-
-passages = [
-    str(sub(passage))
-    for passage in [
-        "Professor Thomas at Stanford University is a neuroscientist studying Alzheimer's disease.",
-        "Alzheimer's disease is a neurodegenerative condition affecting millions worldwide.",
-        "The World Cup is a global soccer competition held every four years.",
-        "The 2026 World Cup will be hosted by the United States, Canada, and Mexico.",
-        "Stanford University is located in California.",
-        "California is known for its notable stadiums, including the Los Angeles Stadium and others.",
-        "Los Angeles Stadium will host FIFA World Cup 2026 fixtures, featuring group stage and knockout matches.",
-        "Recent developments in artificial intelligence are revolutionizing industries from healthcare to finance.",
-        "Space exploration has reached new heights with missions to Mars and beyond, opening up the universe for study.",
-        "Renewable energy sources such as solar and wind power are increasingly vital in combating climate change.",
-        "The global economy is interconnected, with markets reacting to political changes and technological advancements.",
-        "The evolution of cinema has transformed storytelling, with innovations from silent films to modern blockbusters.",
-        "Climate change presents significant challenges worldwide, affecting weather patterns, sea levels, and ecosystems.",
-        "Breakthroughs in medical technology and research are improving treatments and patient outcomes globally.",
-        "Preserving cultural heritage is essential for understanding our history and fostering community identity.",
-        "Quantum computing leverages quantum-mechanical phenomena such as superposition and entanglement to perform computations, potentially solving problems beyond the reach of classical computers.",
-        "Virtual reality is transforming education by providing immersive, interactive learning experiences that can simulate real-world scenarios.",
-        "Sustainable agriculture practices are being increasingly adopted worldwide to boost food security while reducing environmental impacts.",
-        "With the rise in cyber threats, cybersecurity measures are evolving rapidly, impacting both public and private sectors.",
-        "The global space economy is expanding with advancements in satellite technology, space tourism, and interplanetary research, opening new frontiers for economic growth.",
-    ]
-]
-
-batch_sizes = [1, 2, 4, 8, 15]
+sub = lambda text: re.sub(r"[^a-zA-Z0-9 '-,.]", "", text)
+passages = load_c4_articles(
+    "/home/luis/c4/realnewslike", max_articles=200, processing=sub
+)
+batch_sizes = [1, 2, 4, 8, 16, 32]
 
 if __name__ == "__main__":
     ircot_execution_time = [

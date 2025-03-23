@@ -7,10 +7,11 @@ sys.path.append(os.environ["WORKSPACE_DIR"])
 import ragoo
 from ragoo import ChromaRetriever
 from tests.benchmarks import benchmark_utils
+from data.dataloader import load_c4_articles
 
 
 def main(embedding_sizes, num_embeddings, num_trials, batch_size, c4_dir):
-    articles = benchmark_utils.load_c4_articles(c4_dir, num_embeddings + batch_size)
+    articles = load_c4_articles(c4_dir, num_embeddings + batch_size)
     queries = articles[:batch_size]
 
     seq_query_times = []

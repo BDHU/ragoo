@@ -11,6 +11,7 @@ sys.path.append(os.environ["WORKSPACE_DIR"])
 import ragoo
 from ragoo import QdrantRetriever
 from tests.benchmarks import benchmark_utils
+from data.dataloader import iter_c4_articles
 
 
 def main(c4_dir, batch_size, num_trials, num_queries, n_results, distance_metric):
@@ -31,7 +32,7 @@ def main(c4_dir, batch_size, num_trials, num_queries, n_results, distance_metric
 
     queries = np.random.rand(num_queries, embedding_dim).tolist()
 
-    c4_generator = benchmark_utils.iter_c4_articles(c4_dir)
+    c4_generator = iter_c4_articles(c4_dir)
     total_docs_so_far = 0
 
     x_values = []

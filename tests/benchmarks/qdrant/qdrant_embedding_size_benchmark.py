@@ -10,10 +10,11 @@ sys.path.append(os.environ["WORKSPACE_DIR"])
 import ragoo
 from ragoo import QdrantRetriever
 from tests.benchmarks import benchmark_utils
+from data.dataloader import load_c4_articles
 
 
 def main(embedding_sizes, num_docs, num_trials, batch_size, c4_dir):
-    documents = benchmark_utils.load_c4_articles(c4_dir, num_docs)
+    documents = load_c4_articles(c4_dir, num_docs)
 
     seq_query_times = []
     batch_query_times = []

@@ -11,13 +11,14 @@ sys.path.append(os.environ["WORKSPACE_DIR"])
 import ragoo
 from ragoo import QdrantRetriever
 from tests.benchmarks import benchmark_utils
+from data.dataloader import load_c4_articles
 
 
 def main(c4_dir, batch_sizes, num_trials):
     embedding_dim = 768
 
     max_batch = max(batch_sizes)
-    documents = benchmark_utils.load_c4_articles(c4_dir, max_batch + min(batch_sizes))
+    documents = load_c4_articles(c4_dir, max_batch + min(batch_sizes))
     queries = np.random.rand(max_batch, embedding_dim).tolist()
     batched_queries = [
         SearchRequest(vector=v, limit=5, with_payload=True) for v in queries
