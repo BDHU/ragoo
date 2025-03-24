@@ -29,6 +29,7 @@ logging.basicConfig(
     filemode="a",
 )
 
+from ragoo.rag.retrieve import ChromaRetriever
 from ragoo.core.graph import CallNode
 
 
@@ -58,7 +59,9 @@ class Node:
         parameters = utils.load_node_config(sys.argv[1])
         module = importlib.import_module(parameters["calling_class_import_module"])
         RAGComponent = getattr(module, parameters["calling_class"])
-        logging.info(f"[NODE {self.server_address}]: Initializing component {RAGComponent}")
+        logging.info(
+            f"[NODE {self.server_address}]: Initializing component {RAGComponent}"
+        )
         try:
             self.rag_component = RAGComponent(
                 *parameters["calling_class_init_params"].pop("args", ()),
@@ -66,8 +69,12 @@ class Node:
                 **parameters["calling_class_init_params"],
             )
         except:
-            logging.exception(f"[NODE {self.server_address}]: Failed to initialize component {RAGComponent}")
-        logging.info(f"[NODE {self.server_address}]: Initialized component {self.rag_component}")
+            logging.exception(
+                f"[NODE {self.server_address}]: Failed to initialize component {RAGComponent}"
+            )
+        logging.info(
+            f"[NODE {self.server_address}]: Initialized component {self.rag_component}"
+        )
         self.node_id = str(parameters["calling_obj_id"])
 
     def register_server(self):
@@ -80,7 +87,9 @@ class Node:
                     )
                 )
             )
-            logging.info(f"[NODE {self.server_address}] ({self.rag_component}): Registered with scheduler")
+            logging.info(
+                f"[NODE {self.server_address}] ({self.rag_component}): Registered with scheduler"
+            )
 
     def run(self):
         try:
@@ -100,6 +109,12 @@ class Node:
         args = request.get("args", ())
         kwargs = request.get("kwargs", {})
 
+        if isinstance(self.rag_component, ChromaRetriever) and (
+            isinstance(args[0], str)
+            or (isinstance(args[0], list) and all(isinstance(x, str) for x in args[0]))
+        ):
+            kwargs["query_texts"] = args.pop(0)
+
         if inspect.ismethod(func):
             response = func(*args, **kwargs)
         else:
@@ -107,10 +122,12 @@ class Node:
 
         if isinstance(response, CallNode):
             response = response.get()
-        
-        if isinstance(response, list) and isinstance(response[0], RequestOutput): # Does not work for batched requests
+
+        if isinstance(response, list) and isinstance(
+            response[0], RequestOutput
+        ):  # Does not work for batched requests
             response = response[0].outputs[0].text
-    
+
         response_payload = json.dumps(
             {
                 "request_id": request["request_id"],
@@ -125,7 +142,10 @@ class Node:
             stub.RecvResponse(scheduler_pb2.Request(payload=response_payload))
 
         end = time.monotonic()
-        logging.info(f"[NODE {self.server_address} ({self.rag_component})]: Responded with {response_payload} in {(end - start):.4f} seconds.")
+        logging.info(
+            f"[NODE {self.server_address} ({self.rag_component})]: Responded with {response_payload} in {(end - start):.4f} seconds."
+        )
+
 
 def launch_server() -> Tuple[grpc.Server, NodeFront, str]:
     node_server = NodeFront()
