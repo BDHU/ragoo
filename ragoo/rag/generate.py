@@ -92,10 +92,11 @@ class GoogleGenerator(Generator):
     def generate(
         self,
         prompt: str,
+        text_only: bool=True,
     ):
         model = self.model
         response = model.generate_content(prompt)
-        return response.text
+        return response.text if text_only else response
 
 class HFGenerator(Generator):
     def __init__(

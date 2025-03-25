@@ -8,33 +8,54 @@ import baseline
 from algorithms.ircot.ircot import IRCoT
 from tests.benchmarks.benchmark_utils import plot_line_results
 
+batch_sizes = baseline.batch_sizes
+num_trials = 3
+avg_tpot = [0.0 for _ in batch_sizes]
 
 ircot = IRCoT()
 ircot.add_docs(documents=baseline.passages)
 
+queries = baseline.dataloader.get_random_batch(batch_size=sum(batch_sizes))
+offset = 0
+for trial in range(num_trials):
+    print(f"\nRunning Trial {trial + 1}...")
+    tokens = 0
+    count = 0
 
-batch_times = []
-batch_sizes = baseline.batch_sizes
-count = 0
-for batch_size in batch_sizes:
-    baseline.dataloader.set_batch_size(new_batch_size=batch_size)
-    queries = baseline.dataloader.get_random_batch(batch_size=batch_size)
-    start = time.monotonic()
-    for query in queries:
-        result = ircot(query=query, request_id=count)
-        print("Result:", result)
-        count += 1
-    end = time.monotonic()
-    batch_times.append(end - start)
-    print("========================")
+    for i, batch_size in enumerate(batch_sizes):
 
-print(f"Batch Sizes: {batch_sizes}\nBatch Total Processing Times: {batch_times}")
+        start = time.monotonic()
+        for query in queries[:batch_size]:
+            result = ircot(query=query, request_id=count, verbose=False)
+            count += 1
+        end = time.monotonic()
+
+        new_tokens = ircot.get_tokens_generated()
+        tokens_generated = new_tokens - tokens
+        tokens = new_tokens
+
+        throughput = tokens_generated / (end - start)
+        avg_tpot[i] += throughput
+        print(
+            f"Batch size: {batch_size}, Trial Throughput: {throughput:.2f} tokens/sec"
+        )
+        offset += batch_size
+
+avg_tpot = [t / num_trials for t in avg_tpot]
+
+print(f"\nBatch Sizes: {batch_sizes}")
+print(f"Averaged Throughput (tokens/sec): {avg_tpot}")
 
 plot_line_results(
     x_values=batch_sizes,
-    series_list=[{"label": "Batch Total Time (s)", "values": batch_times}],
-    title="IRCoT Latency (Our Version)",
+    series_list=[
+        {
+            "label": f"{'Avg ' if num_trials > 1 else ''}Throughput (tokens/sec)",
+            "values": avg_tpot,
+        }
+    ],
+    title=f"IRCoT Throughput{' (Avg over ' + str(num_trials) + ' Trials)' if num_trials > 1 else ''}",
     x_label="Batch Size",
-    y_label="Total Time (s)",
-    filename="ragoo_ircot_batch_latency.png",
+    y_label="Tokens per Second",
+    filename="ragoo_ircot_batch_throughput_avg.png",
 )

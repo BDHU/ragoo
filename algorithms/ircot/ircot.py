@@ -1,11 +1,10 @@
 import sys
 import os
-import chromadb.utils.embedding_functions as embedding_functions
 
 sys.path.append(os.environ["WORKSPACE_DIR"])
 
 import ragoo
-from ragoo import ChromaRetriever, Augmenter, GoogleGenerator
+from ragoo import ChromaRetriever, Augmenter, VLLM
 from . import prompts
 from collections import defaultdict
 
@@ -23,11 +22,15 @@ class IRCoTAugmenter(Augmenter):
         self.documents = defaultdict(list)
         self.thoughts = defaultdict(list)
         self.max_num_paras = 15
+        self.tokens_generated = 0
 
     @ragoo.make
     def add_thought(self, response, request_id):
-        self.thoughts[request_id].append(response)
-        return response
+        response = response[0].outputs[0]
+        self.tokens_generated += len(response.token_ids)
+        text = response.text
+        self.thoughts[request_id].append(text)
+        return text
 
     @ragoo.make
     def generate_prompt(self, documents, query, request_id):
@@ -50,54 +53,53 @@ class IRCoTAugmenter(Augmenter):
                 combined_documents.append(doc)
 
         self.documents[request_id] = combined_documents[-self.max_num_paras :]
-
-        newline = "\n"
-        return f"Passages: {newline.join(self.documents[request_id])}\n\nQuestion: {query}\n\nThoughts: {' '.join(self.thoughts[request_id])}"
+        return f"{prompts.system_instruction}\n\nPassages: {"\n".join(self.documents[request_id])}\n\nQuestion: {query}\n\nThoughts: {' '.join(self.thoughts[request_id])}"
 
 
 class IRCoT:
     def __init__(self):
         self.retriever = ChromaRetriever()
         self.augmenter = IRCoTAugmenter()
-        self.generator = GoogleGenerator(
-            API_KEY=os.environ["GOOGLE_KEY"],
-            system_instruction=prompts.ircot_reason_instruction
-            + "\n\n"
-            + prompts.few_shot_examples,
-        )
-        self.generator.generate = self.generate.__get__(self.generator)
+        self.generator = VLLM(model="meta-llama/Llama-3-8B-Instruct") 
 
-    @ragoo.make
-    def generate(self, prompt: str):
-        model = self.model
-        response = model.generate_content(prompt).text.split(".")[0]
-        return response
+    def get_tokens_generated(self):
+        return self.augmenter.tokens_generated
 
     def add_docs(self, documents):
         self.retriever.add(
             documents=documents, ids=[str(i) for i in range(len(documents))]
         )
 
-    def __call__(self, query: str, request_id: int, k: int = 4, steps: int = 8):
-        print(f"Query: {query}")
+    def __call__(
+        self,
+        query: str,
+        request_id: int,
+        k: int = 4,
+        steps: int = 8,
+        verbose: bool = True,
+    ):
+        if verbose:
+            print(f"Query: {query}")
         current_thought = query
 
         for step in range(steps):
-            print(f"Step {step + 1}/{steps}")
+            if verbose:
+                print(f"Step {step + 1}/{steps}")
 
             relevant_docs = self.retriever.query(
                 query_texts=current_thought, n_results=k, include=["documents"]
             )
 
             prompt = self.augmenter.generate_prompt(relevant_docs, query, request_id)
-            print(f"Prompt: {prompt}")
-            generated_response = self.generator.generate(prompt)
-            current_thought = self.augmenter.add_thought(generated_response, request_id)
-            print(f"Response: {current_thought}")
+            if verbose:
+                print(f"Prompt: {prompt}")
+            response = self.generator.generate(prompt)
+            current_thought = self.augmenter.add_thought(response, request_id)
+            if verbose:
+                print(f"Response: {current_thought}")
 
             # If the answer is found, break the loop
-            if "So the answer is:" in current_thought.get():
+            if "answer is:" in current_thought.get():
                 break
-            # Otherwise, use the updated thought to refine the query further
 
         return current_thought

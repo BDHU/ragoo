@@ -51,10 +51,11 @@ class HippoRAGIndexer:
 
     def extract_triples(self, passages):
         response = (
-            self.triple_generator(
+            self.triple_generator.generate(
                 prompts.triple_gen_template_prompt.format(
                     "\n\nPassage: ".join(passages)
-                )
+                ),
+                text_only=True
             )
             .get()
             .strip()
@@ -251,7 +252,7 @@ class HippoRAGAlgorithm:
             subbed_query, "Retrieve the key noun phrases of the following question: {}"
         )
 
-        raw_noun_phrases = self.np_generator(formatted_prompt)
+        raw_noun_phrases = self.np_generator.generate(formatted_prompt, text_only=True)
         noun_phrases = self.retriever.noun_phrase_formatter(raw_noun_phrases)
         top_noun_phrases = self.retriever.entity_retriever.similarity_search(
             noun_phrases, self.similarity_threshold

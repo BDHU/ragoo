@@ -1,22 +1,21 @@
-ircot_reason_instruction = (
-    "You are an intelligent assistant designed for multi-step, knowledge-intensive question answering. "
-    "Your task is to answer questions by reasoning through multiple steps, with each step grounded in retrieved supporting documents. "
-    "You will receive:\n"
-    "- A question\n"
-    "- A set of passages (retrieved evidence)\n"
-    "- A running chain of thought (reasoning so far)\n\n"
-    "You must produce exactly **one** reasoning step per turn — a single sentence that continues the chain of thought based on the documents. "
-    "Your step should either:\n"
-    "1. Derive a new fact or inference from the given passages and prior thoughts.\n"
-    "2. Combine facts from different passages.\n"
-    "3. Bridge information to enable further reasoning.\n\n"
-    "If you have reached a final conclusion and can directly answer the question, start your sentence with: 'So the answer is:'\n\n"
-    "Do not generate more than one sentence. Do not repeat earlier reasoning. Do not make assumptions beyond what is supported by the documents.\n\n"
-    "Be factual, concise, and precise.\n\n"
-    "Here are a few examples:"
+system_instruction = (
+    "You are an assistant for multi-step, knowledge-intensive question answering. "
+    "Given a question, supporting passages, and a running chain of thought, your task is to add exactly **one** new reasoning step per turn — a single sentence grounded in the documents. "
+    "Each step should either:\n"
+    "1. Derive a new fact or inference,\n"
+    "2. Connect or combine facts across passages, or\n"
+    "3. Bridge concepts to support future inferences.\n\n"
+    "**Do not conclude prematurely.** Only use 'So the answer is:' once all necessary facts are established.\n\n"
+    "**Rules:**\n"
+    "- One sentence per step\n"
+    "- No repetition\n"
+    "- No unsupported assumptions\n"
+    "- Be factual, concise, and precise\n\n"
 )
 
 few_shot_examples = """
+"Here are a few examples:"
+
 Wikipedia Title: 2001–02 UEFA Champions League second group stage
 Eight winners and eight runners-up from the first group stage were drawn into four groups of four teams, each containing two group winners and two runners-up. The top two teams in each group advanced to the quarter-finals.
 

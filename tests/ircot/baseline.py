@@ -5,8 +5,8 @@ import os
 
 sys.path.append(os.environ["WORKSPACE_DIR"])
 
-from data.dataloader import DataLoader, load_c4_articles
 from tests.benchmarks.benchmark_utils import plot_line_results
+from data.dataloader import DataLoader, load_c4_articles
 
 
 class IRCoTLoader(DataLoader):
@@ -23,47 +23,61 @@ dataloader = IRCoTLoader(
 )
 
 
-sub = lambda text: re.sub(r"[^a-zA-Z0-9 '-,.]", "", text)
+length = 50
 passages = load_c4_articles(
-    "/home/luis/c4/realnewslike", max_articles=200, processing=sub
+    "/home/luis/c4/realnewslike",
+    max_articles=200,
+    processing=lambda s: s[:length] if len(s) > length else s,
 )
+
 batch_sizes = [1, 2, 4, 8, 16, 32]
 
 if __name__ == "__main__":
-    ircot_execution_time = [
-        2.7104857973754406,
-        3.2645961195230484,
-        8.323896922171116,
-        16.416442677378654,
-        32.36527752876282,
+    ircot_throughput = [
+        16.314257667638575,
+        18.353870151934213,
+        20.98718590572616,
+        21.054581414962755,
+        21.466045981668284,
+        21.724980202346405,
     ]
-    ragoo_ircot_execution_time = [
-        0.46700113266706467,
-        0.8013049438595772,
-        1.6449768841266632,
-        3.242861110717058,
-        5.975591115653515,
+    # [
+    #     4.61949410662055,
+    #     4.782471407204866,
+    #     5.145276457071304,
+    #     5.822478737682104,
+    #     7.057556629180908,
+    #     9.818234097212553,
+    # ]
+    
+    ragoo_ircot_throughput = [
+        44.34,
+        47.14,
+        48.32,
+        46.96,
+        48.13,
+        48.37,
     ]
-    ragoo_orchestrated_ircot_execution_time = [
-        1.9969227723777294,
-        1.8326672203838825,
-        2.4023754969239235,
-        3.578836612403393,
-        5.835761219263077,
-    ]
+    # ragoo_orchestrated_ircot_execution_time = [
+    #     1.9969227723777294,
+    #     1.8326672203838825,
+    #     2.4023754969239235,
+    #     3.578836612403393,
+    #     5.835761219263077,
+    # ]
 
     plot_line_results(
-        title="IRCoT Execution Time Comparsion",
+        title="IRCoT Throughput Comparison",
         x_values=batch_sizes,
         series_list=[
-            {"label": "IRCoT", "values": ircot_execution_time},
-            {"label": "IRCoT (RAGOO)", "values": ragoo_ircot_execution_time},
-            {
-                "label": "Orchestrated IRCoT (RAGOO)",
-                "values": ragoo_orchestrated_ircot_execution_time,
-            },
+            {"label": "IRCoT", "values": ircot_throughput},
+            {"label": "IRCoT (RAGOO)", "values": ragoo_ircot_throughput},
+            # {
+            #     "label": "Orchestrated IRCoT (RAGOO)",
+            #     "values": ragoo_orchestrated_ircot_throughput,
+            # },
         ],
         x_label="Batch Size",
-        y_label="Execution Time (seconds)",
-        filename="IRCoT_Execution_Time_Comparison.png",
+        y_label="Tokens per Second",
+        filename="IRCoT_Throughput_Comparison.png",
     )

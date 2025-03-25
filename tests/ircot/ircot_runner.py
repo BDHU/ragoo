@@ -25,7 +25,7 @@ if __name__ == "__main__":
             params = {
                 "query": query,
                 "parameters": [
-                    {"args": [], "kwargs": {"n_results": 4, "include": ["documents"]}},
+                    {"args": [], "kwargs": {"n_results": 6, "include": ["documents"]}},
                     {"args": [query, count], "kwargs": {}},
                     {"args": [], "kwargs": {}},
                     {"args": [count], "kwargs": {}},
