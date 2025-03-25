@@ -15,24 +15,39 @@ def timer_decorator(func):
 
     return wrapper
 
+
 # Plotting
 
-def plot_line_results(x_values, series_list, title, x_label, y_label, filename, figsize=(8, 5)):
+
+def plot_line_results(
+    x_values, series_list, title, x_label, y_label, filename, figsize=(8, 5)
+):
     plt.figure(figsize=figsize)
     for series in series_list:
-        plt.plot(x_values, series["values"], marker="o", linestyle="-", linewidth=2, markersize=6, label=series["label"])
-    plt.title(title, fontsize=16, fontweight='bold')
+        plt.plot(
+            x_values,
+            series["values"],
+            marker="o",
+            linestyle="-",
+            linewidth=2,
+            markersize=6,
+            label=series["label"],
+        )
+    plt.title(title, fontsize=16, fontweight="bold")
     plt.xlabel(x_label, fontsize=14)
     plt.ylabel(y_label, fontsize=14)
     plt.xticks(fontsize=12)
     plt.yticks(fontsize=12)
     plt.legend(fontsize=12)
-    plt.grid(True, which='both', linestyle='--', linewidth=0.5)
+    plt.grid(True, which="both", linestyle="--", linewidth=0.5)
     plt.tight_layout()
     plt.savefig(filename, dpi=300)
     plt.show()
 
-def plot_bar_results(x_values, series_list, title, x_label, y_label, filename, figsize=(8, 5)):
+
+def plot_bar_results(
+    x_values, series_list, title, x_label, y_label, filename, figsize=(8, 5)
+):
     plt.figure(figsize=figsize)
     num_series = len(series_list)
     x_indices = np.arange(len(x_values))
@@ -41,15 +56,14 @@ def plot_bar_results(x_values, series_list, title, x_label, y_label, filename, f
         positions = x_indices - 0.4 + i * bar_width + bar_width / 2
         plt.bar(positions, series["values"], width=bar_width, label=series["label"])
     plt.xticks(x_indices, x_values, fontsize=12)
-    plt.title(title, fontsize=16, fontweight='bold')
+    plt.title(title, fontsize=16, fontweight="bold")
     plt.xlabel(x_label, fontsize=14)
     plt.ylabel(y_label, fontsize=14)
     plt.legend(fontsize=12)
-    plt.grid(axis="y", linestyle='--', linewidth=0.5)
+    plt.grid(axis="y", linestyle="--", linewidth=0.5)
     plt.tight_layout()
     plt.savefig(filename, dpi=300)
     plt.show()
-
 
 
 # Load C4 Articles
@@ -97,7 +111,9 @@ def iter_c4_articles(c4_dir):
                 except json.JSONDecodeError:
                     continue
 
+
 # Retrieval
+
 
 class RandomEmbeddingFunction:
     def __init__(self, dim):
@@ -107,15 +123,18 @@ class RandomEmbeddingFunction:
     def __call__(self, input):
         return [np.random.rand(self.dim).tolist() for _ in input]
 
+
 # ChromaDB
 @timer_decorator
 def batched_query(client, queries, n_results):
     client.query(query_texts=queries, n_results=n_results).get()
 
+
 @timer_decorator
 def unbatched_query(client, queries, n_results):
     for qt in queries:
         client.query(query_texts=[qt], n_results=n_results).get()
+
 
 # Qdrant
 @timer_decorator

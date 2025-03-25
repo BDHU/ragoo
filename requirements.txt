@@ -26,3 +26,5 @@ langchain-openai
 duckduckgo-search
 bitsandbytes
 deepspeed
+scipy
+datasets
