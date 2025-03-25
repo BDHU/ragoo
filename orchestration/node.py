@@ -103,15 +103,17 @@ class Node:
     def process(self, request):
         start = time.monotonic()
         module = importlib.import_module(request["func_module"])
-        func = getattr(module, request["func_name"], None) or getattr(
-            self.rag_component, request["func_name"], None
+        func_name = request["func_name"]
+        func = getattr(module, func_name, None) or getattr(
+            self.rag_component, func_name, None
         )
         args = request.get("args", ())
         kwargs = request.get("kwargs", {})
 
         if isinstance(self.rag_component, ChromaRetriever) and (
-            isinstance(args[0], str)
-            or (isinstance(args[0], list) and all(isinstance(x, str) for x in args[0]))
+            (isinstance(args[0], str) or (isinstance(args[0], list) and all(isinstance(x, str) for x in args[0]))) 
+            and "query_texts" not in kwargs 
+            and func_name == "query"
         ):
             kwargs["query_texts"] = args.pop(0)
 

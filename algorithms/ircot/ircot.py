@@ -60,7 +60,7 @@ class IRCoT:
     def __init__(self):
         self.retriever = ChromaRetriever()
         self.augmenter = IRCoTAugmenter()
-        self.generator = VLLM(model="meta-llama/Llama-3-8B-Instruct") 
+        self.generator = VLLM(model="meta-llama/Meta-Llama-3-8B-Instruct") 
 
     def get_tokens_generated(self):
         return self.augmenter.tokens_generated
@@ -76,7 +76,7 @@ class IRCoT:
         request_id: int,
         k: int = 4,
         steps: int = 8,
-        verbose: bool = True,
+        verbose: bool = False,
     ):
         if verbose:
             print(f"Query: {query}")

@@ -17,15 +17,15 @@ ircot.add_docs(documents=baseline.passages)
 
 queries = baseline.dataloader.get_random_batch(batch_size=sum(batch_sizes))
 offset = 0
+
+tokens = 0
+count = 0
 for trial in range(num_trials):
     print(f"\nRunning Trial {trial + 1}...")
-    tokens = 0
-    count = 0
-
     for i, batch_size in enumerate(batch_sizes):
-
+        offset = sum(batch_sizes[:i])
         start = time.monotonic()
-        for query in queries[:batch_size]:
+        for query in queries[offset:offset + batch_size]:
             result = ircot(query=query, request_id=count, verbose=False)
             count += 1
         end = time.monotonic()
