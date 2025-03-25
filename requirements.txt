@@ -8,7 +8,7 @@ networkx
 grpcio
 grpcio-tools
 semantic-text-splitter
-faiss-cpu
+faiss-gpu-cu12
 accelerate
 transformers
 dill
@@ -24,3 +24,5 @@ langgraph
 langchain-ollama
 langchain-openai
 duckduckgo-search
+bitsandbytes
+deepspeed

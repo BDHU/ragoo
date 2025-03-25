@@ -1,4 +1,5 @@
 import sys, os
+from concurrent.futures import ThreadPoolExecutor
 
 import torch
 import faiss
@@ -218,6 +219,14 @@ class DenseRetriever:
     
         assert self._index is not None, "Make sure there is an indexed corpus!"
 
-        embeddings = self.encode(queries, field="query").cpu().numpy().astype(np.float32, order="C")
-        scores, indices = self._index.search(embeddings, hits)
-        return scores, indices
+        # embeddings = self.encode(queries, field="query").cpu().numpy().astype(np.float32, order="C")
+        scores_list = []
+        indices_list = []
+        for q in queries:
+            embeddings = self.encode(q, field="query").cpu().numpy().astype(np.float32, order="C")
+            scores, indices = self._index.search(embeddings, hits)
+            scores_list.append(scores)
+            indices_list.append(indices)
+        # scores, indices = self._index.search(embeddings, hits)
+        # return scores, indices
+        return scores_list, indices_list

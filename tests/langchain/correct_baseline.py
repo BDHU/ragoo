@@ -91,7 +91,7 @@ from langchain_core.output_parsers import StrOutputParser
 prompt = hub.pull("rlm/rag-prompt")
 
 # LLM
-inference_server_url = "http://mew3:8000/v1"
+inference_server_url = "http://localhost:8000/v1"
 llm = ChatOpenAI(model="meta-llama/Llama-3.2-3B-Instruct",
                  openai_api_key="EMPTY",
                  openai_api_base=inference_server_url,
@@ -333,7 +333,7 @@ for output in app.stream(inputs):
         pprint(f"Node '{key}':")
         # Optional: print full state at each node
         # pprint.pprint(value["keys"], indent=2, width=80, depth=None)
-    # print("\n---\n")
+    print("\n---\n")
 
 # Final generation
 pprint(value["generation"])
@@ -347,27 +347,25 @@ sys.path.append(os.environ['WORKSPACE_DIR'])
 from data.dataloader import DataLoader
 from concurrent.futures import ThreadPoolExecutor
 class LangchainLoader(DataLoader):
-    # def post_process(self, batch):
-    #     conv = batch['conversation']
-    #     batch = [{'question': c[0]['content']} for c in conv]
-    #     return batch
     def post_process(self, batch):
-        return [{'question': b} for b in batch['question']]
+        conv = batch['conversation']
+        batch = [{'question': c[0]['content']} for c in conv]
+        return batch
 
 def get_tokens_per_sec(tokens, time):
     return tokens / time
 
 from transformers import AutoTokenizer
 tokenizer = AutoTokenizer.from_pretrained("meta-llama/Llama-3.2-3B-Instruct")
-dataloader = LangchainLoader(dataset_name="sentence-transformers/eli5", split="train[:70000]", seed=42, trust_remote_code=True, default_batch=1)
+dataloader = LangchainLoader(dataset_name="lmsys/lmsys-chat-1m", split="train[:2000]", trust_remote_code=True, default_batch=1)
 
-trial = 30
+trial = 10
 batch_sizes = [1, 2, 4, 8, 16, 32, 64, 128]
 for batch_size in batch_sizes:
     dataloader.set_batch_size(new_batch_size=batch_size)
+    collect_generations = []
     total_tokens_per_sec = []
     for i in range(trial):
-        collect_generations = []
         batch = next(dataloader)
         
         batch_time_start = time.time()
@@ -380,13 +378,8 @@ for batch_size in batch_sizes:
             tokens = list(executor.map(tokenizer.tokenize, collect_generations))
         num_tokens = sum([len(t) for t in tokens])
         tokens_per_sec = get_tokens_per_sec(num_tokens, batch_time)
-        # print("???????")
-        # print(num_tokens)
-        # print(batch_time)
-        # print(tokens_per_sec)
         total_tokens_per_sec.append(tokens_per_sec)
-    # print(collect_generations)
+    collect_generations = []
     print("----------------------------")
     print(f"Batch size: {batch_size}")
-    assert(len(total_tokens_per_sec) == trial)
-    print(f"Tokens per second: {sum(total_tokens_per_sec) / len(total_tokens_per_sec)}")
+    print(f"Tokens per second: {tokens_per_sec:.2f}")
