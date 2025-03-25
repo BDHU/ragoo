@@ -115,7 +115,7 @@ class Scheduler:
         self.id_to_pipeline_stage = {}
         self.id_to_parameters = {}
 
-        self.loop_mode = True
+        self.loop_mode = False
         if self.loop_mode:
             self.id_to_count = defaultdict(lambda: 1)
             # TODO: Pass condition and max loop count...
