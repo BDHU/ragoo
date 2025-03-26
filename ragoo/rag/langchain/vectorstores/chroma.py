@@ -1,5 +1,6 @@
-from typing import Any, Mapping, List
+from typing import Any, Mapping, List, Union
 from dataclasses import dataclass
+import concurrent.futures
 
 from langchain_community.vectorstores import Chroma
 from langchain_core.documents import Document
@@ -53,6 +54,22 @@ class LangchainChroma(Retriever):
         
 
     @ragoo.make
-    def invoke(self, *args: Any, **kwargs: Mapping[str, Any]):
-        retrieved_docs = self.retriever.invoke(*args, **kwargs)
-        return retrieved_docs
+    def invoke(
+        self,
+        queries: Union[str | List[str]],
+        *args: Any,
+        **kwargs: Mapping[str, Any]
+    ) -> List[List[Document]]:
+        if isinstance(queries, str):
+            # For a single query, just invoke directly
+            return self.retriever.invoke(queries, *args, **kwargs)
+        else:
+            # For multiple queries, use a ThreadPoolExecutor to process in parallel
+            with concurrent.futures.ThreadPoolExecutor() as executor:
+                # Create a function that will invoke the retriever with a specific query
+                def invoke_with_query(query):
+                    return self.retriever.invoke(query, *args, **kwargs)
+                
+                # Map the function to each query and collect the results
+                results = list(executor.map(invoke_with_query, queries))
+                return results
