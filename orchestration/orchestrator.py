@@ -46,7 +46,20 @@ def read_config(config_file_path, instance_counts):
         node_counts[component] = count
         total_count += instance_counts[component] * count
         modes[component] = mode
-        hosts.extend([r["address"]] * (instance_counts[component] * count))
+        address_data = r["address"]
+        component_count = instance_counts[component] * count
+        if isinstance(address_data, str):
+            hosts.extend([r["address"]] * component_count)
+        elif isinstance(address_data, list) and all(
+            isinstance(address, str) for address in address_data
+        ):
+            # Assign addresses in a round-robin fashion
+            for i in range(component_count):
+                hosts.append(address_data[i % len(address_data)])
+        else:
+            raise ValueError(
+                "The address data is neither a string nor a list of strings."
+            )
 
     return node_counts, modes, total_count, schd_addr, hosts, ssh_config
 
@@ -74,12 +87,11 @@ def start_process(host, script, data, *args, **kwargs):
     file_path = f"/tmp/config{file_num}.dill"
     file_num += 1
     client.copy_file(create_dill_file(data), file_path)
-        
-    command = (
-        f"python3 {script} {file_path} {' '.join(arg for arg in args)} &"
-    )
 
-    if server_script: command = server_script + " && " + command
+    command = f"python3 {script} {file_path} {' '.join(arg for arg in args)} &"
+
+    if server_script:
+        command = server_script + " && " + command
 
     logging.info(f"Running command: {command}")
     client.run_command(command, use_pty=False)
@@ -88,10 +100,12 @@ def start_process(host, script, data, *args, **kwargs):
 def kill_processes(script, host, *args, **kwargs):
     if "ssh_config" in kwargs:
         ssh_config = kwargs["ssh_config"]
-        client = SSHClient(host, user=ssh_config["user"], password=ssh_config["password"])
+        client = SSHClient(
+            host, user=ssh_config["user"], password=ssh_config["password"]
+        )
     else:
         client = SSHClient(host)
-        
+
     kill_command = f"""
     keyword="{script}"
     ps aux | grep "$keyword" | grep -v "grep" | awk '{{print $2}}' | xargs -r kill -9
@@ -102,7 +116,13 @@ def kill_processes(script, host, *args, **kwargs):
 
 
 def start_servers(
-    computation_graph, node_counts, modes, schd_addr, hosts, ssh_config, server_script=None
+    computation_graph,
+    node_counts,
+    modes,
+    schd_addr,
+    hosts,
+    ssh_config,
+    server_script=None,
 ):
     """
     Start the scheduler and nodes on the specified hosts.
@@ -127,7 +147,8 @@ def start_servers(
     )
     node_index = 0
     instantiated_ids = set()
-    for h in hosts: kill_processes("node.py", h, ssh_config=ssh_config)
+    for h in hosts:
+        kill_processes("node.py", h, ssh_config=ssh_config)
     for node in computation_graph:
         node_type = node["calling_class"]
         obj_id = node["calling_obj_id"]

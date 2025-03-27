@@ -1,8 +1,9 @@
+import argparse
 import sys, os
 import types
- 
+
 sys.path.append(os.environ["WORKSPACE_DIR"])
- 
+
 
 import ragoo
 from ragoo import ChromaRetriever, Augmenter, VLLM
@@ -10,8 +11,12 @@ from data.dataloader import load_c4_articles
 
 current_dir = os.path.dirname(os.path.abspath(__file__))
 
-retriever1 = ChromaRetriever(path=f"{current_dir}/chroma_db_ret1", collection_name="ret1")
-retriever2 = ChromaRetriever(path=f"{current_dir}/chroma_db_ret2", collection_name="ret2")
+retriever1 = ChromaRetriever(
+    path=f"{current_dir}/chroma_db_ret1", collection_name="ret1"
+)
+retriever2 = ChromaRetriever(
+    path=f"{current_dir}/chroma_db_ret2", collection_name="ret2"
+)
 
 articles = load_c4_articles("/home/luis/c4/realnewslike", 2000)
 data_ids = [f"doc_{i}" for i in range(len(articles))]
@@ -19,6 +24,7 @@ data_ids = [f"doc_{i}" for i in range(len(articles))]
 n = len(articles) // 2
 retriever1.add(documents=articles[:n], ids=data_ids[:n])
 retriever2.add(documents=articles[n : 2 * n], ids=data_ids[n : 2 * n])
+
 
 @ragoo.make
 def query_helper(self, query_texts, n_results=3):
@@ -50,16 +56,19 @@ def gen_graph():
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--option", choices=["single", "multi"], required=True)
+    args = parser.parse_args()
+
     result = gen_graph()
     rag_calling = ragoo.get_rag(result)
     import orchestration.orchestrator as orchestrator
 
-    filename = "single"
     server_script = f""". ~/miniconda3/etc/profile.d/conda.sh && conda activate ragoo && export WORKSPACE_DIR={os.environ['WORKSPACE_DIR']}"""
     orchestrator.run(
         rag_calling,
         config_path=os.path.join(
-            os.path.dirname(os.path.abspath(__file__)), f"{filename}.json"
+            os.path.dirname(os.path.abspath(__file__)), f"{args.option}.json"
         ),
         server_script=server_script,
     )
