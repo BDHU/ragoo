@@ -55,7 +55,7 @@ class SchedulerFront(scheduler_pb2_grpc.SchedulerServicer):
         self.request_queue.put(request_info)
         logging.info(f"[SCH]: Received RAG request {request_id}: {request_info}")
         self.id_to_time[request_id] = {"start_time": time.monotonic(), "end_time": None}
-        return node_pb2.Response(payload="")
+        return node_pb2.Response(payload=str(request_id))
 
     def GetRequestMetrics(self, request, context):
         return node_pb2.Response(payload=json.dumps(self.id_to_time))
@@ -115,12 +115,13 @@ class Scheduler:
         self.id_to_pipeline_stage = {}
         self.id_to_parameters = {}
 
-        self.loop_mode = False
+        self.loop_mode = len(sys.argv) > 4
         if self.loop_mode:
             self.id_to_count = defaultdict(lambda: 1)
-            # TODO: Pass condition and max loop count...
-            self.loop_count = 5
-            self.end_condition = lambda output: "So the answer is:" in output
+            self.iterations = int(sys.argv[4])
+            self.end_condition = (
+                None if len(sys.argv) <= 5 else lambda output: sys.argv[5] in output
+            )
 
     def _intialize_request(self, request):
         request_id = request["request_id"]
@@ -147,8 +148,12 @@ class Scheduler:
         )
 
     def _handle_completed_request(self, request, request_id):
-        output = request['output']
-        if self.loop_mode and self.id_to_count[request_id] < self.loop_count and not self.end_condition(output):
+        output = request["output"]
+        if (
+            self.loop_mode
+            and self.id_to_count[request_id] < self.iterations
+            and (not self.end_condition or not self.end_condition(output))
+        ):
             self.id_to_count[request_id] += 1
             self.id_to_pipeline_stage[request_id] = -1
             self.scheduler_frontend.request_queue.put(request)

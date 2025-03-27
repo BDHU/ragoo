@@ -28,14 +28,15 @@ logging.basicConfig(
 def read_config(config_file_path, instance_counts):
     modes = {}
     node_counts = {}
-    total_count = 0
     hosts = []
 
     with open(config_file_path, "r") as file:
         data = json.load(file)
 
+    loop = data.get("loop") or None
     ssh_config = data["ssh_config"]
     schd_addr = data["Scheduler"]["address"]
+
     rag_info = data["RAG"]
     for r in rag_info:
         component = r["name"].strip()
@@ -44,11 +45,23 @@ def read_config(config_file_path, instance_counts):
         if mode not in MODE_TYPES:
             raise ValueError(f"Invalid mode type: {mode}")
         node_counts[component] = count
-        total_count += instance_counts[component] * count
         modes[component] = mode
-        hosts.extend([r["address"]] * (instance_counts[component] * count))
+        address_data = r["address"]
+        component_count = instance_counts[component] * count
+        if isinstance(address_data, str):
+            hosts.extend([r["address"]] * component_count)
+        elif isinstance(address_data, list) and all(
+            isinstance(address, str) for address in address_data
+        ):
+            # Assign addresses in a round-robin fashion
+            for i in range(component_count):
+                hosts.append(address_data[i % len(address_data)])
+        else:
+            raise ValueError(
+                "The address data is neither a string nor a list of strings."
+            )
 
-    return node_counts, modes, total_count, schd_addr, hosts, ssh_config
+    return (node_counts, modes, schd_addr, hosts, ssh_config, loop)
 
 
 def create_dill_file(data):
@@ -71,15 +84,22 @@ def start_process(host, script, data, *args, **kwargs):
     if "server_script" in kwargs:
         server_script = kwargs["server_script"].strip()
 
-    file_path = f"/tmp/config{file_num}.dill"
+    loop = kwargs.get("loop", {})
+    loop_args = []
+    if "iterations" in loop:
+        loop_args.append(str(loop["iterations"]))
+    if "end_condition" in loop:
+        ec = loop["end_condition"]
+        loop_args.append(f'"{ec}"' if " " in str(ec) else str(ec))
+
+    file_path = f"tmp/config{file_num}.dill"
     file_num += 1
     client.copy_file(create_dill_file(data), file_path)
-        
-    command = (
-        f"python3 {script} {file_path} {' '.join(arg for arg in args)} &"
-    )
 
-    if server_script: command = server_script + " && " + command
+    command = f"python3 {script} {file_path} {' '.join(arg for arg in args)} {' '.join(loop_args)} &"
+
+    if server_script:
+        command = server_script + " && " + command
 
     logging.info(f"Running command: {command}")
     client.run_command(command, use_pty=False)
@@ -88,10 +108,12 @@ def start_process(host, script, data, *args, **kwargs):
 def kill_processes(script, host, *args, **kwargs):
     if "ssh_config" in kwargs:
         ssh_config = kwargs["ssh_config"]
-        client = SSHClient(host, user=ssh_config["user"], password=ssh_config["password"])
+        client = SSHClient(
+            host, user=ssh_config["user"], password=ssh_config["password"]
+        )
     else:
         client = SSHClient(host)
-        
+
     kill_command = f"""
     keyword="{script}"
     ps aux | grep "$keyword" | grep -v "grep" | awk '{{print $2}}' | xargs -r kill -9
@@ -102,7 +124,14 @@ def kill_processes(script, host, *args, **kwargs):
 
 
 def start_servers(
-    computation_graph, node_counts, modes, schd_addr, hosts, ssh_config, server_script=None
+    computation_graph,
+    node_counts,
+    modes,
+    schd_addr,
+    hosts,
+    ssh_config,
+    loop,
+    server_script=None,
 ):
     """
     Start the scheduler and nodes on the specified hosts.
@@ -112,6 +141,7 @@ def start_servers(
         modes (dict): Dictionary mapping node types to their modes.
         hosts (list): List of hostnames for the nodes.
         ssh_config (dict): SSH configuration for connecting to the nodes.
+        loop (dict | None): Conditions for pipeline recurrence (iterations, end condition)
         server_script (str, optional): server setup script. Defaults to None.
     """
     print(f"=== Logs are being written to {ORCHESTRATOR_LOG_FILENAME} ===")
@@ -123,11 +153,13 @@ def start_servers(
         modes,
         str(len(hosts)),
         ssh_config=ssh_config,
+        loop=loop,
         server_script=server_script,
     )
     node_index = 0
     instantiated_ids = set()
-    for h in hosts: kill_processes("node.py", h, ssh_config=ssh_config)
+    for h in hosts:
+        kill_processes("node.py", h, ssh_config=ssh_config)
     for node in computation_graph:
         node_type = node["calling_class"]
         obj_id = node["calling_obj_id"]
@@ -178,7 +210,14 @@ def run(computation_graph, config_path, server_script=None):
     if config_path is None:
         raise ValueError("A configuration path must be provided")
 
-    node_counts, modes, count, schd_addr, hosts, ssh_config = read_config(
+    (
+        node_counts,
+        modes,
+        schd_addr,
+        hosts,
+        ssh_config,
+        loop,
+    ) = read_config(
         config_path,
         compute_calling_class_counts(computation_graph),
     )
@@ -193,5 +232,6 @@ def run(computation_graph, config_path, server_script=None):
         schd_addr,
         hosts,
         ssh_config,
+        loop,
         server_script=server_script,
     )
