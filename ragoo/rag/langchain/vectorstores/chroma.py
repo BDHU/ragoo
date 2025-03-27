@@ -27,6 +27,14 @@ class LangchainChroma(Retriever):
         self.set_init_params(
             config,
         )
+        self.embedding = self._init_embedding(config.embedding_config)
+        
+        if config.backend == "documents":
+            vectorstore = Chroma.from_documents(documents=config.documents, collection_name=config.collection_name, embedding=self.embedding)
+            self.retriever = vectorstore.as_retriever()
+        else:
+            raise NotImplementedError(f"Unknown backend {config.backend}")
+        
 
     def _init_embedding(self, embedding_config: EmbeddingsConfig):
         if isinstance(embedding_config, OllamaEmbeddingsConfig):
@@ -40,29 +48,31 @@ class LangchainChroma(Retriever):
         else:
             raise NotImplementedError(f"Unknown backend {embedding_config.backend}")
 
-    @classmethod
-    def from_documents(cls, config: LangchainChromaConfig) -> "LangchainChroma":
-        new_obj = cls(config)
-        new_obj.embedding = new_obj._init_embedding(config.embedding_config)
-        backend = config.backend
-        if backend == "documents":
-            vectorstore = Chroma.from_documents(documents=config.documents, collection_name=config.collection_name, embedding=new_obj.embedding)
-            new_obj.retriever = vectorstore.as_retriever()
-            return new_obj
-        else:
-            raise NotImplementedError(f"Unknown backend {backend}")
+    # @classmethod
+    # def from_documents(cls, config: LangchainChromaConfig) -> "LangchainChroma":
+    #     new_obj = cls(config)
+    #     new_obj.embedding = new_obj._init_embedding(config.embedding_config)
+    #     backend = config.backend
+    #     if backend == "documents":
+    #         vectorstore = Chroma.from_documents(documents=config.documents, collection_name=config.collection_name, embedding=new_obj.embedding)
+    #         new_obj.retriever = vectorstore.as_retriever()
+    #         return new_obj
+    #     else:
+    #         raise NotImplementedError(f"Unknown backend {backend}")
         
 
     @ragoo.make
     def invoke(
         self,
-        queries: Union[str | List[str]],
+        states: Mapping[str, Any],
         *args: Any,
-        **kwargs: Mapping[str, Any]
+        **kwargs: Mapping[str, Any],
     ) -> List[List[Document]]:
+        queries = states["queries"]
+        
         if isinstance(queries, str):
             # For a single query, just invoke directly
-            return self.retriever.invoke(queries, *args, **kwargs)
+            return {'queries' : queries, 'docs' : self.retriever.invoke(queries, *args, **kwargs)}
         else:
             # For multiple queries, use a ThreadPoolExecutor to process in parallel
             with concurrent.futures.ThreadPoolExecutor() as executor:
@@ -72,4 +82,4 @@ class LangchainChroma(Retriever):
                 
                 # Map the function to each query and collect the results
                 results = list(executor.map(invoke_with_query, queries))
-                return results
+                return {'queries' : queries, 'docs' : results}

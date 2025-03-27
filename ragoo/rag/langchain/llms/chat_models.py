@@ -25,5 +25,18 @@ class LangchainChatOpenAI(Generator):
         return self.llm.invoke(*args, **kwargs)
     
     @ragoo.make
-    def batch(self, *args: Any, **kwargs: Mapping[str, Any]):
-        return self.llm.batch(*args, **kwargs)
+    def batch(
+        self,
+        states: Mapping[str, Any],
+        *args: Any,
+        **kwargs: Mapping[str, Any]
+    ) -> Any:
+        grader_prompts = states['grader_prompts']
+        queries = states['queries']
+        docs = states['docs']
+        results = self.llm.batch(grader_prompts)
+        return {
+            'grader_outputs': results,
+            'queries': queries,
+            'docs': docs,
+        }
