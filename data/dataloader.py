@@ -63,12 +63,11 @@ class DataLoader:
         this method.
         """
         return batch
+    
+# C4 Articles
 
 
-# C4: Realnewslike
-
-
-def load_c4_articles(c4_dir="/home/luis/c4/realnewslike", max_articles=None, processing=None):
+def load_c4_articles(c4_dir, max_articles):
     articles = []
     c4_files = [
         os.path.join(c4_dir, fname)
@@ -83,8 +82,6 @@ def load_c4_articles(c4_dir="/home/luis/c4/realnewslike", max_articles=None, pro
                     data = json.loads(line)
                     text = data.get("text", "").strip()
                     if text:
-                        if processing:
-                            text = processing(text)
                         articles.append(text)
                         if max_articles and len(articles) >= max_articles:
                             return articles

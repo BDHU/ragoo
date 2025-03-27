@@ -110,10 +110,19 @@ class Node:
         args = request.get("args", ())
         kwargs = request.get("kwargs", {})
 
-        if isinstance(self.rag_component, ChromaRetriever) and (
-            (isinstance(args[0], str) or (isinstance(args[0], list) and all(isinstance(x, str) for x in args[0]))) 
-            and "query_texts" not in kwargs 
+        if (
+            isinstance(self.rag_component, ChromaRetriever)
             and func_name == "query"
+            and "query_texts" not in kwargs
+            and (
+                (
+                    isinstance(args[0], str)
+                    or (
+                        isinstance(args[0], list)
+                        and all(isinstance(x, str) for x in args[0])
+                    )
+                )
+            )
         ):
             kwargs["query_texts"] = args.pop(0)
 

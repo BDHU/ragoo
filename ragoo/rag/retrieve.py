@@ -44,7 +44,7 @@ class Retriever:
         Get the initial parameters, we should be able to create the same object based
         on the parameters returned by this function.
         """
-        raise NotImplementedError("get_init_params method not implemented")
+        return self.init_params
 
     def get_class_path(self):
         """
