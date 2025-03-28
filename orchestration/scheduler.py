@@ -115,12 +115,13 @@ class Scheduler:
         self.id_to_pipeline_stage = {}
         self.id_to_parameters = {}
 
-        self.loop_mode = False
+        self.loop_mode = len(sys.argv) > 4
         if self.loop_mode:
             self.id_to_count = defaultdict(lambda: 1)
-            # TODO: Pass condition and max loop count...
-            self.loop_count = 5
-            self.end_condition = lambda output: "So the answer is:" in output
+            self.iterations = int(sys.argv[4])
+            self.end_condition = (
+                None if len(sys.argv) <= 5 else lambda output: sys.argv[5] in output
+            )
 
     def _intialize_request(self, request):
         request_id = request["request_id"]
@@ -147,8 +148,12 @@ class Scheduler:
         )
 
     def _handle_completed_request(self, request, request_id):
-        output = request['output']
-        if self.loop_mode and self.id_to_count[request_id] < self.loop_count and not self.end_condition(output):
+        output = request["output"]
+        if (
+            self.loop_mode
+            and self.id_to_count[request_id] < self.iterations
+            and (not self.end_condition or not self.end_condition(output))
+        ):
             self.id_to_count[request_id] += 1
             self.id_to_pipeline_stage[request_id] = -1
             self.scheduler_frontend.request_queue.put(request)

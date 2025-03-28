@@ -55,7 +55,7 @@ class DataLoader:
 # C4 Articles
 
 
-def load_c4_articles(c4_dir, max_articles):
+def load_c4_articles(c4_dir, max_articles, processing=None):
     articles = []
     c4_files = [
         os.path.join(c4_dir, fname)
@@ -70,7 +70,7 @@ def load_c4_articles(c4_dir, max_articles):
                     data = json.loads(line)
                     text = data.get("text", "").strip()
                     if text:
-                        articles.append(text)
+                        articles.append(text if not processing else processing(text))
                         if max_articles and len(articles) >= max_articles:
                             return articles
                 except json.JSONDecodeError:
