@@ -33,7 +33,7 @@ def read_config(config_file_path, instance_counts):
     with open(config_file_path, "r") as file:
         data = json.load(file)
 
-    loop = data.get("loop") or None
+    loop = data.get("loop", {})
     ssh_config = data["ssh_config"]
     schd_addr = data["Scheduler"]["address"]
 
@@ -84,11 +84,11 @@ def start_process(host, script, data, *args, **kwargs):
     if "server_script" in kwargs:
         server_script = kwargs["server_script"].strip()
 
-    loop = kwargs.get("loop", {})
+    loop = kwargs.get("loop") or {}
     loop_args = []
-    if "iterations" in loop:
+    if loop and "iterations" in loop:
         loop_args.append(str(loop["iterations"]))
-    if "end_condition" in loop:
+    if loop and "end_condition" in loop:
         ec = loop["end_condition"]
         loop_args.append(f'"{ec}"' if " " in str(ec) else str(ec))
 

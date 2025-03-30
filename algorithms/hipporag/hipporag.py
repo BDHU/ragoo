@@ -25,6 +25,39 @@ def entity_retriever(
     )
 
 
+class NeGenerator(GoogleGenerator):
+    def __init__(self, *args, **kwargs) -> None:
+        self.init_params = {
+            "args": args,
+            "kwargs": kwargs,
+        }
+        self.args = args
+        self.kwargs = kwargs
+        super().__init__(*args, **kwargs)
+
+    @ragoo.make
+    def extract_named_entities(self, passage):
+        prompt = "Now extract the named entities from the following passage. Passage: {}".format(
+            passage
+        )
+        response = self.generate(prompt).get().strip()
+        return [e.strip().lower() for e in response.split(",") if e.strip()]
+
+
+ne_generator = NeGenerator(
+    API_KEY=os.environ["GOOGLE_KEY"],
+    system_instruction=prompts.ne_system_instructions,
+)
+
+
+@ragoo.make
+def generate_prompt(self, documents, query):
+    documents_str = "\n".join(
+        "Passage {}:\n{}".format(i + 1, doc) for i, doc in enumerate(documents)
+    )
+    return "Passages:\n{}\n\nQuery:\n{}\n\nAnswer:".format(documents_str, query)
+
+
 class HippoRAGIndexer:
     def __init__(
         self,
@@ -41,11 +74,6 @@ class HippoRAGIndexer:
         self.entity_retriever = entity_retriever()
         self.nodes = set()
 
-        self.ne_generator = GoogleGenerator(
-            API_KEY=os.environ["GOOGLE_KEY"],
-            system_instruction=prompts.ne_system_instructions,
-        )
-
         self.triple_generator = GoogleGenerator(
             API_KEY=os.environ["GOOGLE_KEY"],
             system_instruction=prompts.triples_system_instruction,
@@ -53,17 +81,9 @@ class HippoRAGIndexer:
 
     def initialize_passages(self):
         for passage in self.passages:
-            ne = self.extract_named_entities(passage).get()
+            ne = ne_generator.extract_named_entities(passage).get()
             ne_str = ", ".join([e.strip() for e in ne if e.strip()])
             self.extract_triples(passage, ne_str)
-
-    @ragoo.make
-    def extract_named_entities(self, passage):
-        prompt = "Now extract the named entities from the following passage. Passage: {}".format(
-            passage
-        )
-        response = self.ne_generator(prompt).get().strip()
-        return [e.strip().lower() for e in response.split(",") if e.strip()]
 
     def extract_triples(self, passage, named_entities):
         prompt = (
@@ -169,6 +189,7 @@ class HippoRAGRetriever(Retriever):
     def personalized_pagerank(self, top_matches):
         query_nodes = list(set(chain.from_iterable(top_matches["documents"])))
         node_specificity = {}
+        
         for node in self.kg.nodes:
             if node not in self.noun_phrase_index:
                 node_specificity[node] = 0.0
@@ -184,13 +205,14 @@ class HippoRAGRetriever(Retriever):
             if node_specificity[node] > 0
         }
 
-        personalization = {}
         total_weight = sum(personalization_weights.values())
         if total_weight > 0:
             personalization = {
                 node: weight / total_weight
                 for node, weight in personalization_weights.items()
             }
+        else:
+            personalization = {node: 1.0 / self.kg.number_of_nodes() for node in self.kg.nodes()}
 
         scores = nx.pagerank(self.kg, personalization=personalization, alpha=self.alpha)
         return sorted(scores.items(), key=lambda x: x[1], reverse=True)
@@ -234,13 +256,6 @@ class HippoRAGAlgorithm:
             p_matrix=self.p_matrix,
         )
 
-        @ragoo.make
-        def generate_prompt(self, documents, query):
-            documents_str = "\n".join(
-                "Passage {}:\n{}".format(i, doc) for i, doc in enumerate(documents)
-            )
-            return "Passages:\n{}\n\nQuery:\n{}\n\nAnswer:".format(documents_str, query)
-
         self.augmenter = Augmenter()
         self.augmenter.generate_prompt = types.MethodType(
             generate_prompt, self.augmenter
@@ -250,7 +265,7 @@ class HippoRAGAlgorithm:
 
     def __call__(self, query, k=5):
         query = re.sub(r"[^a-zA-Z0-9 '-,.]", "", query)
-        entities = self.indexer.extract_named_entities(query)
+        entities = ne_generator.extract_named_entities(query)
         top_matches = self.retriever.entity_retriever.query(
             query_texts=entities, n_results=1, include=["documents"]
         )

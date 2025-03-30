@@ -19,6 +19,8 @@ passages = [
     ]
 ]
 hr = HippoRAGAlgorithm(docs=passages)
-result = hr(query="Which Stanford professor studies the neuroscience of Alzheimer's?")
+result = hr(
+    query="Which Stanford professor studies the neuroscience of Alzheimer's?", k=2
+)
 print("========================")
 print(result)
