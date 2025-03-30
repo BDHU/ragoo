@@ -1,3 +1,4 @@
+import re
 import sys
 import os
 import argparse
@@ -10,33 +11,33 @@ from data.dataloader import DataLoader
 
 class IRCoTLoader(DataLoader):
     def post_process(self, batch):
-        return [b for b in batch["question"]]
+        return [re.sub(r"[^a-zA-Z0-9 '-,.]", "", b) for b in batch["question"]]
 
 
 def parse_args():
     parser = argparse.ArgumentParser(
-        description="Benchmark IRCoT and RAGOO IRCoT throughput."
+        description="Benchmark IRCoT and RAGOO IRCoT latency."
     )
     parser.add_argument(
         "--batch-sizes",
         type=int,
         nargs="+",
-        default=[1, 2, 4, 8, 16, 32],
+        default=[1, 2, 4, 8, 16, 32, 64],
         help="Batch sizes (x-axis).",
     )
     parser.add_argument(
-        "--ircot-throughput",
+        "--ircot-latency",
         type=float,
         nargs="+",
         required=True,
-        help="Throughput values for IRCoT.",
+        help="Latency values for IRCoT.",
     )
     parser.add_argument(
-        "--ragoo-throughput",
+        "--ragoo-latency",
         type=float,
         nargs="+",
         required=True,
-        help="Throughput values for IRCoT (RAGOO).",
+        help="Latency values for IRCoT (RAGOO).",
     )
     return parser.parse_args()
 
@@ -53,13 +54,13 @@ if __name__ == "__main__":
     )
 
     plot_line_results(
-        title="IRCoT Throughput Comparison",
+        title="IRCoT End-to-End Batch Processing Time Comparison",
         x_values=args.batch_sizes,
         series_list=[
-            {"label": "IRCoT", "values": args.ircot_throughput},
-            {"label": "IRCoT (RAGOO)", "values": args.ragoo_throughput},
+            {"label": "IRCoT", "values": args.ircot_latency},
+            {"label": "IRCoT (RAGOO)", "values": args.ragoo_latency},
         ],
         x_label="Batch Size",
-        y_label="Tokens per Second",
-        filename="IRCoT_Throughput_Comparison.png",
+        y_label="Processing Time (s)",
+        filename="IRCoT_Latency_Comparison.png",
     )
