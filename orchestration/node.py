@@ -21,8 +21,8 @@ import logging
 output_dir = os.environ["WORKSPACE_DIR"]
 NODE_LOG_FILENAME = f"{output_dir}/log/node.log"
 os.makedirs(os.path.dirname(f"{output_dir}/log/"), exist_ok=True)
-if os.path.exists(NODE_LOG_FILENAME):
-    os.remove(NODE_LOG_FILENAME)
+# if os.path.exists(NODE_LOG_FILENAME):
+#     os.remove(NODE_LOG_FILENAME)
 logging.basicConfig(
     filename=NODE_LOG_FILENAME,
     level=logging.INFO,
@@ -50,6 +50,7 @@ class NodeFront(node_pb2_grpc.NodeServicer):
 
 class Node:
     def __init__(self):
+        logging.info(f"[NODE]: Initializing node...")
         self.scheduler_address = f"{sys.argv[2]}:{utils.SCHEDULER_PORT}"
         self.server, self.node_frontend, self.server_address = launch_server()
         self.initialize_component()

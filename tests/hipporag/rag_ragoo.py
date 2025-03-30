@@ -7,15 +7,20 @@ sys.path.append(os.environ["WORKSPACE_DIR"])
 
 import ragoo
 from algorithms.hipporag.hipporag import HippoRAGAlgorithm
-from tests.hipporag.utils import passages
+from data.dataloader import load_c4_articles
 
-
-def run(query):
-    return HippoRAGAlgorithm(passages, 0.75)(query=query)
-
+length = 1000
+hr = HippoRAGAlgorithm(
+    documents=load_c4_articles(
+        "/home/luis/c4/realnewslike",
+        max_articles=1000,
+        processing=lambda s, length: re.sub(r"[^a-zA-Z0-9 '-,.]", "", s[:length] if len(s) > length else s),
+    ),
+    similarity_threshold=0.75,
+)
+result = hr(query="Which Stanford professor studies the neuroscience of Alzheimer's?")
 
 if __name__ == "__main__":
-    result = run("Which Stanford professor studies the neuroscience of Alzheimer's?")
     rag_calling = ragoo.get_rag(result)
     print(rag_calling)
 
