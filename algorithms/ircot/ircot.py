@@ -1,3 +1,4 @@
+from itertools import chain
 import sys
 import os
 
@@ -33,27 +34,17 @@ class IRCoTAugmenter(Augmenter):
 
     @ragoo.make
     def generate_prompt(self, documents, query, request_id):
-        def flatten_list(l):
-            flattened = []
-            for item in l:
-                if isinstance(item, list):
-                    flattened.extend(item)
-                else:
-                    flattened.append(item)
-            return flattened
-
-        new_documents = flatten_list(documents["documents"])
+        new_documents = list(chain.from_iterable(documents["documents"]))
 
         seen = set(self.documents[request_id])
-        combined_documents = []
-        for doc in new_documents:
-            if doc not in seen:
-                seen.add(doc)
-                combined_documents.append(doc)
+        combined_documents = [doc for doc in new_documents if doc not in seen]
+        seen.update(combined_documents)
 
-        self.documents[request_id] = combined_documents[-self.max_num_paras :]
+        self.documents[request_id] = (self.documents[request_id] + combined_documents)[-self.max_num_paras:]
+        
         passages = "\n".join(self.documents[request_id])
         thoughts = " ".join(self.thoughts[request_id])
+        
         return f"{prompts.system_instruction}\n\nPassages: {passages}\n\nQuestion: {query}\n\nThoughts: {thoughts}"
 
 
@@ -62,7 +53,7 @@ class IRCoT:
         self.retriever = ChromaRetriever(path=path)
         self.augmenter = IRCoTAugmenter()
         self.generator = VLLM(
-            model="meta-llama/Llama-3.2-1B-Instruct", gpu_memory_utilization=0.7
+            model="meta-llama/Llama-3.2-1B-Instruct"
         )
 
     def add_docs(self, documents):

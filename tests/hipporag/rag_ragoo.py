@@ -7,7 +7,7 @@ sys.path.append(os.environ["WORKSPACE_DIR"])
 
 import ragoo
 from algorithms.hipporag.hipporag import HippoRAGAlgorithm
-from baseline import passages
+from tests.hipporag.utils import passages
 
 
 def run(query):

@@ -26,7 +26,7 @@ def _send_query(stub, query: str, req_id: int) -> str:
                     "parameters": [
                         {
                             "args": [],
-                            "kwargs": {"n_results": 1, "include": ["documents"]},
+                            "kwargs": {"n_results": 6, "include": ["documents"]},
                         },
                         {"args": [query, req_id], "kwargs": {}},
                         {"args": [], "kwargs": {}},
@@ -40,7 +40,7 @@ def _send_query(stub, query: str, req_id: int) -> str:
 
 
 def _wait_for_batch_completion(
-    stub, request_ids: list[str], poll_interval: float = 2
+    stub, request_ids: list[str], poll_interval: float = 3
 ) -> tuple[dict, float]:
     batch_start_time = float("inf")
     batch_end_time = float("-inf")
@@ -88,12 +88,13 @@ def warmup(stub):
     warmup_id = _send_query(stub=stub, query="This is a sample warmup query", req_id=-1)
     _wait_for_batch_completion(stub, [warmup_id])
     print("Warmup process completed successfully")
+    return warmup_id
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--scheduler_address", type=str, default="localhost")
-    parser.add_argument("--num_trials", type=int, default=1)
+    parser.add_argument("--num_trials", type=int, default=2)
     args = parser.parse_args()
 
     batch_sizes = [1, 2, 4, 8, 16, 32, 64]
@@ -112,7 +113,7 @@ if __name__ == "__main__":
 
     channel = grpc.insecure_channel(f"{args.scheduler_address}:{utils.SCHEDULER_PORT}")
     stub = scheduler_pb2_grpc.SchedulerStub(channel)
-    warmup(stub=stub)
+    request_id = warmup(stub=stub)
 
     query_index = 0
     for trial in range(args.num_trials):
@@ -120,7 +121,7 @@ if __name__ == "__main__":
         for index, batch_size in enumerate(batch_sizes):
             request_ids = []
             for query in queries[query_index : query_index + batch_size]:
-                request_id = _send_query(stub=stub, query=query, req_id=index)
+                request_id = _send_query(stub=stub, query=query, req_id=request_id)
                 request_ids.append(request_id)
 
             _, batch_time = _wait_for_batch_completion(stub, request_ids)

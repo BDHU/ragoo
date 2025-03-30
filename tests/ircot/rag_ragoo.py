@@ -8,12 +8,12 @@ import ragoo
 from algorithms.ircot.ircot import IRCoT
 from data.dataloader import load_c4_articles
 
-length = 50
+length = 1000
 ircot = IRCoT(path=os.path.join(workspace_dir, "tests", "ircot"))
 ircot.add_docs(
     documents=load_c4_articles(
         "/home/luis/c4/realnewslike",
-        max_articles=10,
+        max_articles=1000,
         processing=lambda s: s[:length] if len(s) > length else s,
     )
 )
