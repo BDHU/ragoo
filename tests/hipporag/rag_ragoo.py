@@ -14,7 +14,7 @@ hr = HippoRAGAlgorithm(
     documents=load_c4_articles(
         "/home/luis/c4/realnewslike",
         max_articles=1000,
-        processing=lambda s, length: re.sub(r"[^a-zA-Z0-9 '-,.]", "", s[:length] if len(s) > length else s),
+        processing=lambda s: re.sub(r"[^a-zA-Z0-9 '-,.]", "", s[:length] if len(s) > length else s),
     ),
     similarity_threshold=0.75,
 )
