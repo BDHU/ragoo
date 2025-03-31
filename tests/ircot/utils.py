@@ -16,7 +16,7 @@ class IRCoTLoader(DataLoader):
 
 def parse_args():
     parser = argparse.ArgumentParser(
-        description="Benchmark IRCoT and RAGOO IRCoT latency."
+        description="Benchmark IRCoT and RAGOO."
     )
     parser.add_argument(
         "--batch-sizes",
@@ -26,18 +26,18 @@ def parse_args():
         help="Batch sizes (x-axis).",
     )
     parser.add_argument(
-        "--ircot-latency",
+        "--ircot",
         type=float,
         nargs="+",
         required=True,
-        help="Latency values for IRCoT.",
+        help="Values for IRCoT.",
     )
     parser.add_argument(
-        "--ragoo-latency",
+        "--ragoo",
         type=float,
         nargs="+",
         required=True,
-        help="Latency values for IRCoT (RAGOO).",
+        help="Values for RAGOO.",
     )
     return parser.parse_args()
 
@@ -54,13 +54,12 @@ if __name__ == "__main__":
     )
 
     plot_line_results(
-        title="IRCoT End-to-End Batch Processing Time Comparison",
         x_values=args.batch_sizes,
         series_list=[
-            {"label": "IRCoT", "values": args.ircot_latency},
-            {"label": "IRCoT (RAGOO)", "values": args.ragoo_latency},
+            {"label": "IRCoT", "values": args.ircot},
+            {"label": "RAGOO", "values": args.ragoo},
         ],
         x_label="Batch Size",
         y_label="Processing Time (s)",
-        filename="IRCoT_Latency_Comparison.png",
+        filename="ircot",
     )

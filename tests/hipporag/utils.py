@@ -60,9 +60,9 @@ if __name__ == "__main__":
         x_values=args.batch_sizes,
         series_list=[
             {"label": "HippoRAG", "values": args.hipporag_throughput},
-            {"label": "HippoRAG (RAGOO)", "values": args.ragoo_throughput},
+            {"label": "RAGOO", "values": args.ragoo_throughput},
         ],
         x_label="Batch Size",
         y_label="Tokens per Second",
-        filename="HippoRAG_Throughput_Comparison.png",
+        filename="HippoRAG",
     )
