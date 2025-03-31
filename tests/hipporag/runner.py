@@ -1,6 +1,7 @@
 import argparse
 import json
 import os
+import re
 import sys
 import time
 import grpc
@@ -12,40 +13,26 @@ from orchestration.protos import scheduler_pb2_grpc, scheduler_pb2
 from orchestration import utils
 
 
-class Loader(DataLoader):
+class HippoRAGLoader(DataLoader):
     def post_process(self, batch):
-        return [b for b in batch["question"]]
+        return [re.sub(r"[^a-zA-Z0-9 '-,.]", b, "") for b in batch["question"]]
 
 
 def _send_query(stub, query: str) -> str:
-    regex = r"[^a-zA-Z0-9 '-,.]"
     response = stub.RunRAG(
         scheduler_pb2.Request(
             payload=json.dumps(
                 {
                     "query": query,
                     "parameters": [
+                        {"args": [], "kwargs": {}},
                         {
-                            "args": [regex, ""],
-                            "kwargs": {},
+                            "args": [],
+                            "kwargs": {"n_results": 1, "include": ["documents"]},
                         },
-                        {
-                            "args": [
-                                "Retrieve the key noun phrases of the following question: {}"
-                            ],
-                            "kwargs": {},
-                        },
-                        {"args": [], "kwargs": {}},
-                        {"args": [], "kwargs": {}},
-                        {"args": [0.75], "kwargs": {}},
-                        {"args": [], "kwargs": {}},
                         {"args": [], "kwargs": {}},
                         {"args": [5], "kwargs": {}},
-                        {"args": ["Passage: {}"], "kwargs": {}},
-                        {"args": ["\n\n"], "kwargs": {}},
-                        {"args": ["\n\nQuery: {}"], "kwargs": {}},
                         {"args": [query], "kwargs": {}},
-                        {"args": ["\n\nAnswer:"], "kwargs": {}},
                         {"args": [], "kwargs": {}},
                     ],
                 }
@@ -56,7 +43,7 @@ def _send_query(stub, query: str) -> str:
 
 
 def _wait_for_batch_completion(
-    stub, request_ids: list[str], poll_interval: float = 2
+    stub, request_ids: list[str], poll_interval: float = 3
 ) -> tuple[dict, float]:
     batch_start_time = float("inf")
     batch_end_time = float("-inf")
@@ -109,14 +96,14 @@ def warmup(stub):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--scheduler_address", type=str, default="localhost")
-    parser.add_argument("--num_trials", type=int, default=1)
+    parser.add_argument("--num_trials", type=int, default=2)
     args = parser.parse_args()
 
     batch_sizes = [1, 2, 4, 8, 16, 32, 64]
     total_queries = sum(batch_sizes) * args.num_trials
     all_batch_times = {size: [] for size in batch_sizes}
 
-    dataloader = Loader(
+    dataloader = HippoRAGLoader(
         dataset_name="sentence-transformers/eli5",
         split="train[:70000]",
         seed=42,

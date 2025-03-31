@@ -18,7 +18,9 @@ passages = [
         "Los Angeles Stadium will host FIFA World Cup 2026 fixtures, featuring group stage and knockout matches.",
     ]
 ]
-hr = HippoRAGAlgorithm(docs=passages, similarity_threshold=0.75)
-result = hr(query="Which Stanford professor studies the neuroscience of Alzheimer's?")
+hr = HippoRAGAlgorithm(docs=passages)
+result = hr(
+    query="Which Stanford professor studies the neuroscience of Alzheimer's?", k=2
+)
 print("========================")
 print(result)
