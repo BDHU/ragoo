@@ -125,52 +125,32 @@ class ChromaRetriever(Retriever):
     @ragoo.make
     def similarity_search(
         self,
-        queries: Union[str, List[str]],
-        threshold: float = 0.5,
-        fallback_k: int = 3,
+        queries: List[str],
+        threshold: float,
     ) -> List[List[dict]]:
         """
-        Perform similarity search on one or more query texts and return a deduplicated list of results.
-        If no results meet the threshold for a query, return the fallback k most similar results.
-
+        Perform similarity search on a list of query texts and return results above a similarity threshold.
         Args:
-            queries (str or List[str]): The query text(s).
-            threshold (float): Minimum cosine similarity (default 0.5).
-
+            queries (List[str]): The query texts.
+            threshold (float): Minimum cosine similarity.
         Returns:
             List[List[dict]]: A list (for each query) of result dictionaries.
         """
-        if isinstance(queries, str):
-            queries = [queries]
-
         results = self.collection.query(
             query_texts=queries,
             n_results=self.collection.count(),
             include=["documents", "distances"],
         )
 
-        fallback_k = min(fallback_k, self.collection.count())
         filtered_results = []
-        for docs, distances, ids in zip(
-            results["documents"], results["distances"], results["ids"]
+        for query, docs, distances, ids in zip(
+            queries, results["documents"], results["distances"], results["ids"]
         ):
             filtered = [
                 {"id": doc_id, "document": doc, "similarity": 1 - distance}
                 for doc, distance, doc_id in zip(docs, distances, ids)
-                if (1 - distance) >= threshold
+                if (1 - distance) >= threshold and doc != query
             ]
-            # If no results pass the threshold, return the fallback: the top fallback_k closest results.
-            if not filtered:
-                sorted_results = sorted(
-                    zip(docs, distances, ids),
-                    key=lambda x: 1 - x[1],
-                    reverse=True,
-                )
-                fallback = [
-                    {"id": doc_id, "document": doc, "similarity": 1 - distance}
-                    for doc, distance, doc_id in sorted_results
-                ]
-                filtered = fallback[:fallback_k]
             filtered_results.append(filtered)
 
         return filtered_results
