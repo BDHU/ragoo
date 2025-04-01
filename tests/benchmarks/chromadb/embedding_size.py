@@ -117,6 +117,6 @@ if __name__ == "__main__":
 
     num_trials = args.num_trials
     queries = dataloader.get_random_batch(batch_size=args.batch_size * num_trials)
-    documents = benchmark_utils.load_c4_articles(args.c4_dir, 10000)
+    documents = benchmark_utils.load_c4_articles(args.c4_dir, 10_000)
 
     run(embedding_sizes, documents, queries, num_trials)

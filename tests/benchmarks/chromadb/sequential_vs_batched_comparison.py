@@ -11,11 +11,11 @@ from tests.benchmarks import benchmark_utils
 from data.dataloader import DataLoader
 
 
-def run(documents, queries, batch_sizes, num_trials):
+def run(documents, queries, batch_sizes, num_trials, dim=768):
     ids = [f"doc_{i}" for i in range(len(documents))]
     batched_client = ChromaRetriever(
         collection_name=f"chromadb_batched",
-        embedding_function=benchmark_utils.RandomEmbeddingFunction(dim=768),
+        embedding_function=benchmark_utils.RandomEmbeddingFunction(dim=dim),
     )
     batched_client.add(
         ids=ids,
@@ -23,7 +23,7 @@ def run(documents, queries, batch_sizes, num_trials):
     )
     sequential_client = ChromaRetriever(
         collection_name=f"chromadb_sequential",
-        embedding_function=benchmark_utils.RandomEmbeddingFunction(dim=768),
+        embedding_function=benchmark_utils.RandomEmbeddingFunction(dim=dim),
     )
     sequential_client.add(
         ids=ids,

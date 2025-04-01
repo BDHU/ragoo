@@ -72,7 +72,7 @@ def plot_line_results(x_values, series_list, x_label, y_label, filename):
     matplotlib.rcParams["text.latex.preamble"] = r"\usepackage{sfmath} \boldmath"
     matplotlib.rcParams["pdf.fonttype"] = 42
     matplotlib.rcParams["ps.fonttype"] = 42
-    matplotlib.rcParams["font.family"] = "Times New Roman"
+    # matplotlib.rcParams["font.family"] = "Times New Roman"
     plt.rc("axes", linewidth=2.5)
 
     fig, ax1 = plt.subplots(
@@ -111,7 +111,7 @@ def plot_line_results(x_values, series_list, x_label, y_label, filename):
 
 
 def plot_bar_results(
-    x_values, series_list, title, x_label, y_label, filename, figsize=(8, 5)
+    x_values, series_list, x_label, y_label, filename
 ):
     plt.style.use("seaborn-v0_8-whitegrid")
     matplotlib.rcParams["text.latex.preamble"] = r"\usepackage{sfmath} \boldmath"

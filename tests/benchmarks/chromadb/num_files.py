@@ -1,7 +1,7 @@
 import argparse
 import os
+import random
 import sys
-import gc
 from collections import defaultdict
 
 
@@ -44,17 +44,17 @@ def run(
             embedding_function=benchmark_utils.RandomEmbeddingFunction(dim=768),
             metadata={"hnsw:space": hnsw_space},
         )
-
+        
+        queries = dataloader.get_random_batch(batch_size=num_queries)
         for _ in range(len(num_files)):
             load_files(c4, increment, client)
+            random.shuffle(queries)
             for n in n_results:
-                queries = dataloader.get_random_batch(batch_size=num_queries)
                 batch_time = benchmark_utils.batched_query(
                     client, queries, n_results=n
                 )[0]
                 times[file_count][n]["batched"].append(batch_time)
 
-                queries = dataloader.get_random_batch(batch_size=num_queries)
                 sequential_time = benchmark_utils.sequential_query(
                     client, queries, n_results=n
                 )[0]
@@ -91,7 +91,7 @@ def run(
         series_list=series_list,
         x_label="Number of Documents",
         y_label="Processing Time (s)",
-        filename=f"chromadb_{hnsw_space}_line",
+        filename=f"chromadb_{hnsw_space}",
     )
 
 
@@ -118,7 +118,7 @@ def parse_args():
         default=100_000,
     )
     parser.add_argument("--num-queries", type=int, default=64)
-    parser.add_argument("--n-results", type=int, nargs="+", default=[5, 10])
+    parser.add_argument("--n-results", type=int, nargs="+", default=[10, 5])
     return parser.parse_args()
 
 
