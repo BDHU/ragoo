@@ -6,6 +6,7 @@ from matplotlib import pyplot as plt
 import numpy as np
 import matplotlib
 
+
 def timer_decorator(func):
     def wrapper(*args, **kwargs):
         start_time = time.monotonic()
@@ -17,6 +18,19 @@ def timer_decorator(func):
 
 
 # Plotting
+marker_styles = [
+    "o",
+    "x",
+    "s",
+    "D",
+    "^",
+    "v",
+    "<",
+    ">",
+    "*",
+    "P",
+    "H",
+]
 
 color_list = [
     "tab:red",
@@ -41,7 +55,7 @@ def set_size(width, fraction=1):
 
     # Golden ratio to set aesthetic figure height
     # https://disq.us/p/2940ij3
-    golden_ratio = (5 ** 0.5 - 1) / 2
+    golden_ratio = (5**0.5 - 1) / 2
 
     # Figure width in inches
     fig_width_in = fig_width_pt * inches_per_pt
@@ -52,9 +66,10 @@ def set_size(width, fraction=1):
 
     return fig_dim
 
-def plot_line_results(x_values, series_list, title, x_label, y_label, filename, figsize=(8, 5)):
-    plt.style.use("seaborn-whitegrid")
-    matplotlib.rcParams["text.latex.preamble"] = [r"\usepackage{sfmath} \boldmath"]
+
+def plot_line_results(x_values, series_list, x_label, y_label, filename):
+    plt.style.use("seaborn-v0_8-whitegrid")
+    matplotlib.rcParams["text.latex.preamble"] = r"\usepackage{sfmath} \boldmath"
     matplotlib.rcParams["pdf.fonttype"] = 42
     matplotlib.rcParams["ps.fonttype"] = 42
     matplotlib.rcParams["font.family"] = "Times New Roman"
@@ -67,67 +82,74 @@ def plot_line_results(x_values, series_list, title, x_label, y_label, filename, 
         gridspec_kw={"wspace": 0.1, "hspace": 0.0},
         figsize=set_size(505.81),
     )
-    
-    for series in series_list:
+
+    for idx, series in enumerate(series_list):
+        color = color_list[idx % len(color_list)]
+        marker = marker_styles[idx % len(marker_styles)]
         ax1.plot(
             x_values,
             series["values"],
-            marker="o",
+            marker=marker,
             linestyle="-",
             linewidth=2,
             markersize=6,
             label=series["label"],
+            color=color,
         )
-    
-    ax1.set_title(title, fontsize=16, fontweight="bold")
+
     ax1.set_xlabel(x_label, fontsize=14)
     ax1.set_ylabel(y_label, fontsize=14)
     ax1.tick_params(axis="both", labelsize=12)
-    ax1.legend(fontsize=12)
+    if len(series_list) > 1:
+        ax1.legend(fontsize=12)
     ax1.grid(True, which="both", linestyle="--", linewidth=0.5)
-    fig.tight_layout()
-    
+
     fig.savefig(filename, dpi=300)
     if not filename.lower().endswith(".pdf"):
-        pdf_filename = filename.rsplit('.', 1)[0] + ".pdf"
+        pdf_filename = filename.rsplit(".", 1)[0] + ".pdf"
         fig.savefig(pdf_filename, dpi=300)
 
 
-def plot_bar_results(x_values, series_list, title, x_label, y_label, filename, figsize=(8, 5)):
-    plt.style.use("seaborn-whitegrid")
-    matplotlib.rcParams["text.latex.preamble"] = [r"\usepackage{sfmath} \boldmath"]
+def plot_bar_results(
+    x_values, series_list, title, x_label, y_label, filename, figsize=(8, 5)
+):
+    plt.style.use("seaborn-v0_8-whitegrid")
+    matplotlib.rcParams["text.latex.preamble"] = r"\usepackage{sfmath} \boldmath"
     matplotlib.rcParams["pdf.fonttype"] = 42
     matplotlib.rcParams["ps.fonttype"] = 42
     matplotlib.rcParams["font.family"] = "Times New Roman"
     plt.rc("axes", linewidth=2.5)
-    
-    fig, ax = plt.subplots(
-        1,
-        1,
-        figsize=set_size(505.81)
-    )
-    
+
+    fig, ax1 = plt.subplots(1, 1, figsize=set_size(505.81))
+
     num_series = len(series_list)
     x_indices = np.arange(len(x_values))
     bar_width = 0.8 / num_series
-    
+
     for i, series in enumerate(series_list):
         positions = x_indices - 0.4 + i * bar_width + bar_width / 2
-        ax.bar(positions, series["values"], width=bar_width, label=series["label"])
-    
-    ax.set_xticks(x_indices)
-    ax.set_xticklabels(x_values, fontsize=12)
-    ax.set_title(title, fontsize=16, fontweight="bold")
-    ax.set_xlabel(x_label, fontsize=14)
-    ax.set_ylabel(y_label, fontsize=14)
-    ax.legend(fontsize=12)
-    ax.grid(axis="y", linestyle="--", linewidth=0.5)
-    fig.tight_layout()
-    
+        color = color_list[i % len(color_list)]
+        ax1.bar(
+            positions,
+            series["values"],
+            width=bar_width,
+            label=series["label"],
+            color=color,
+        )
+
+    ax1.set_xticks(x_indices)
+    ax1.set_xticklabels(x_values, fontsize=12)
+    ax1.set_xlabel(x_label, fontsize=14)
+    ax1.set_ylabel(y_label, fontsize=14)
+    if len(series_list) > 1:
+        ax1.legend(fontsize=12)
+    ax1.grid(axis="y", linestyle="--", linewidth=0.5)
+
     fig.savefig(filename, dpi=300)
     if not filename.lower().endswith(".pdf"):
-        pdf_filename = filename.rsplit('.', 1)[0] + ".pdf"
+        pdf_filename = filename.rsplit(".", 1)[0] + ".pdf"
         fig.savefig(pdf_filename, dpi=300)
+
 
 # Load C4 Articles
 
@@ -194,7 +216,7 @@ def batched_query(client, queries, n_results):
 
 
 @timer_decorator
-def unbatched_query(client, queries, n_results):
+def sequential_query(client, queries, n_results):
     for qt in queries:
         client.query(query_texts=[qt], n_results=n_results).get()
 

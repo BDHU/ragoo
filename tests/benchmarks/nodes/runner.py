@@ -11,6 +11,8 @@ from data.dataloader import DataLoader
 from orchestration.protos import scheduler_pb2_grpc, scheduler_pb2
 from orchestration import utils
 
+batch_sizes = [1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024]
+
 
 class Loader(DataLoader):
     def post_process(self, batch):
@@ -98,7 +100,6 @@ if __name__ == "__main__":
     parser.add_argument("--num_trials", type=int, default=1)
     args = parser.parse_args()
 
-    batch_sizes = [1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024]
     total_queries = sum(batch_sizes) * args.num_trials
     all_batch_times = {size: [] for size in batch_sizes}
 
@@ -125,7 +126,9 @@ if __name__ == "__main__":
                 request_id = _send_query(stub=stub, query=query)
                 request_ids.append(request_id)
 
-            _, batch_time = _wait_for_batch_completion(stub, request_ids, poll_interval=5)
+            _, batch_time = _wait_for_batch_completion(
+                stub, request_ids, poll_interval=5
+            )
             all_batch_times[len(request_ids)].append(batch_time)
             query_index += batch_size
 
@@ -134,4 +137,7 @@ if __name__ == "__main__":
     }
 
     print("Batch sizes:", batch_sizes)
-    print("Average batch times:", " ".join([str(avg_batch_times[size]) for size in batch_sizes]))
+    print(
+        "Average batch times:",
+        " ".join([str(avg_batch_times[size]) for size in batch_sizes]),
+    )
