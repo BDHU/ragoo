@@ -4,13 +4,11 @@ import os
 import torch
 import csv
 
-from vllm import SamplingParams, RequestOutput
 
 sys.path.append(os.environ["WORKSPACE_DIR"])
 
-import tests
-from vllm import LLM
 from tests.benchmarks import benchmark_utils
+from vllm import LLM, SamplingParams, RequestOutput
 
 
 # Utils
@@ -96,7 +94,7 @@ def seq_gen(llm: LLM, prompts, sampling_params):
 # Batching Experiment
 
 
-def batch_experiment(min_batch, max_batch, prompts, output_token_count):
+def batch_experiment(min_batch, max_batch, output_token_count, c4_dir):
     llm = LLM(model="meta-llama/Llama-3.2-1B-Instruct")
     sampling_params = get_sampling_params(output_token_count=output_token_count)
 
@@ -110,20 +108,12 @@ def batch_experiment(min_batch, max_batch, prompts, output_token_count):
         batch_sizes.append(current_batch)
         current_batch *= 2
 
+    prompts = benchmark_utils.load_c4_articles(c4_dir, max_articles=sum(batch_sizes))
+
+    offset = 0
     for batch_size in batch_sizes:
         print(f"--- Running for batch size: {batch_size} ---")
-        prompt_subset = prompts[:batch_size]
-
-        # Sequential processing.
-        torch.cuda.empty_cache()
-        seq_elapsed, seq_outputs = seq_gen(llm, prompt_subset, sampling_params)
-        seq_ttft, seq_tpot, seq_latency = seq_metrics(seq_outputs=seq_outputs)
-        print(
-            f"[SEQ]: Sanity Check - vLLM recorded latency = {seq_latency:.2f} seconds; manually measured latency = {seq_elapsed:.2f} seconds"
-        )
-        seq_latencies.append(seq_latency)
-        seq_tpots.append(seq_tpot)
-        seq_ttfts.append(seq_ttft)
+        prompt_subset = prompts[offset : offset + batch_size]
 
         # Batched processing.
         torch.cuda.empty_cache()
@@ -136,43 +126,50 @@ def batch_experiment(min_batch, max_batch, prompts, output_token_count):
         b_tpots.append(b_tpot)
         b_ttfts.append(b_ttft)
 
-    folder = "batch_benchmark_plots"
-    os.makedirs(folder, exist_ok=True)
+        # Sequential processing.
+        torch.cuda.empty_cache()
+        seq_elapsed, seq_outputs = seq_gen(llm, prompt_subset, sampling_params)
+        seq_ttft, seq_tpot, seq_latency = seq_metrics(seq_outputs=seq_outputs)
+        print(
+            f"[SEQ]: Sanity Check - vLLM recorded latency = {seq_latency:.2f} seconds; manually measured latency = {seq_elapsed:.2f} seconds"
+        )
+        seq_latencies.append(seq_latency)
+        seq_tpots.append(seq_tpot)
+        seq_ttfts.append(seq_ttft)
+
+        offset += batch_size
 
     benchmark_utils.plot_bar_results(
         x_values=batch_sizes,
         series_list=[
-            {"label": "Sequential", "values": seq_latencies},
-            {"label": "Batched", "values": b_latencies},
+            {"label": "Sequential Processing", "values": seq_latencies},
+            {"label": "Batched Processing", "values": b_latencies},
         ],
-        title="Latency: Sequential vs. Batch (vLLM)",
-        x_label="Number of Prompts",
-        y_label="Time (seconds)",
-        filename=os.path.join(folder, "latency_seq_batch_vllm.png"),
+        x_label="Batch Size",
+        y_label="Processing Time (seconds)",
+        filename="vllm_processing_time",
     )
 
     benchmark_utils.plot_line_results(
         x_values=batch_sizes,
         series_list=[
-            {"label": "Sequential", "values": seq_ttfts},
-            {"label": "Batched", "values": b_ttfts},
+            {"label": "Sequential Processing", "values": seq_ttfts},
+            {"label": "Batched Processing", "values": b_ttfts},
         ],
-        title="TTFT: Sequential vs. Batch (vLLM)",
-        x_label="Number of Prompts",
-        y_label="Time (seconds)",
-        filename=os.path.join(folder, "ttft_seq_batch_vllm.png"),
+        x_label="Batch Size",
+        y_label="TTFT (seconds)",
+        filename="vllm_ttft",
     )
 
     benchmark_utils.plot_line_results(
         x_values=batch_sizes,
         series_list=[
-            {"label": "Non-Batched", "values": seq_tpots},
-            {"label": "Batched", "values": b_tpots},
+            {"label": "Sequential Processing", "values": seq_tpots},
+            {"label": "Batched Processing", "values": b_tpots},
         ],
-        title="TPOT: Sequential vs. Batch (vLLM)",
-        x_label="Number of Prompts",
-        y_label="Time (seconds)",
-        filename=os.path.join(folder, "tpot_seq_batch_vllm.png"),
+        x_label="Batch Size",
+        y_label="Time (s)",
+        filename="vllm_tpot",
     )
 
 
@@ -251,7 +248,7 @@ def run_context_length_dump(
 # Runner
 
 
-def main():
+def parse_args():
     parser = argparse.ArgumentParser(description="vLLM Benchmark script")
     parser.add_argument(
         "--type",
@@ -260,44 +257,44 @@ def main():
         choices=["batching", "context_length"],
         default="batching",
     )
-    # Batching parameters
-    parser.add_argument("--min_batch", type=int, default=1)
-    parser.add_argument("--max_batch", type=int, default=64)
     parser.add_argument(
-        "--output_token_count",
-        type=int,
-        default=1024,
-    )
-    parser.add_argument(
-        "--c4_dir",
+        "--c4-dir",
         type=str,
         default="/home/luis/c4/realnewslike",
         help="Directory containing the C4 dataset files in .json.gz format.",
     )
-    # Context length parameters (for single-run context length experiment)
-    parser.add_argument("--context_length", type=int, default=None)
-    parser.add_argument("--num_articles", type=int, default=20)
+    # Batching parameters
+    parser.add_argument("--min-batch", type=int, default=1)
+    parser.add_argument("--max-batch", type=int, default=64)
     parser.add_argument(
-        "--output_token_counts", type=int, nargs="+", default=[128, 1024]
+        "--output-token-count",
+        type=int,
+        default=1024,
+    )
+    # Context length parameters (for single-run context length experiment)
+    parser.add_argument("--context-length", type=int, default=None)
+    parser.add_argument("--num-articles", type=int, default=20)
+    parser.add_argument(
+        "--output-token-counts", type=int, nargs="+", default=[128, 1024]
     )
     parser.add_argument(
-        "--dump_file",
+        "--dump-file",
         type=str,
         default="context_length_results.csv",
         help="CSV file to dump context length experiment results.",
     )
 
-    args = parser.parse_args()
+    return parser.parse_args()
+
+
+def main():
+    args = parse_args()
     if args.type == "batching":
-        max_batch = args.max_batch
-        c4_articles = benchmark_utils.load_c4_articles(
-            args.c4_dir, max_articles=max_batch
-        )
         batch_experiment(
-            min_batch=args.min_batch,
-            max_batch=max_batch,
-            prompts=c4_articles,
-            output_token_count=args.output_token_count,
+            args.min_batch,
+            args.max_batch,
+            args.output_token_count,
+            args.c4_dir,
         )
     elif args.type == "context_length":
         context_len = args.context_length
