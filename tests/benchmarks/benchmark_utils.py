@@ -211,12 +211,12 @@ class RandomEmbeddingFunction:
 
 # ChromaDB
 @timer_decorator
-def batched_query(client, queries, n_results):
+def chromadb_batched_query(client, queries, n_results):
     client.query(query_texts=queries, n_results=n_results).get()
 
 
 @timer_decorator
-def sequential_query(client, queries, n_results):
+def chromadb_sequential_query(client, queries, n_results):
     for qt in queries:
         client.query(query_texts=[qt], n_results=n_results).get()
 
@@ -230,7 +230,7 @@ def qdrant_batched_query(retriever, collection_name, requests):
 
 
 @timer_decorator
-def qdrant_unbatched_query(retriever, collection_name, query_vectors, n_results):
+def qdrant_sequential_query(retriever, collection_name, query_vectors, n_results):
     results = []
     for vector in query_vectors:
         result = retriever.client.search(

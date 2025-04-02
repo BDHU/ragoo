@@ -12,7 +12,7 @@ from ragoo import QdrantRetriever
 from tests.benchmarks import benchmark_utils
 
 
-def reset_collection(client, collection_name, vectors, embedding_size):
+def reset_collection(client, collection_name, vectors, payload, embedding_size):
     client.recreate_collection(
         collection_name=collection_name,
         vectors_config=VectorParams(
@@ -24,19 +24,20 @@ def reset_collection(client, collection_name, vectors, embedding_size):
     client.upload_collection(
         collection_name=collection_name,
         vectors=vectors,
+        payload=payload,
         batch_size=128,
     )
 
 
-def run(batch_sizes, num_of_docs, num_trials, dim=768):
+def run(batch_sizes, documents, num_trials, dim=768):
     client = QdrantRetriever(host="localhost", prefer_grpc=True, timeout=None)
 
     batch_times = defaultdict(list)
     sequential_times = defaultdict(list)
 
-    embedding_matrix = np.random.rand(num_of_docs, dim).tolist()
+    embedding_matrix = np.random.rand(len(documents), dim).tolist()
     collection_name = "qdrant_sequential_vs_batched"
-    reset_collection(client, collection_name, embedding_matrix, dim)
+    reset_collection(client, collection_name, embedding_matrix, dim, payload=documents)
 
     for batch_size in batch_sizes:
         queries = np.random.rand(batch_size, dim).tolist()
@@ -52,7 +53,7 @@ def run(batch_sizes, num_of_docs, num_trials, dim=768):
             )[0]
             batch_times[batch_size].append(batched_time)
 
-            sequential_time = benchmark_utils.qdrant_unbatched_query(
+            sequential_time = benchmark_utils.qdrant_sequential_query(
                 client, collection_name, queries, n_results=1
             )[0]
             sequential_times[batch_size].append(sequential_time)
@@ -82,6 +83,11 @@ def run(batch_sizes, num_of_docs, num_trials, dim=768):
 
 def parse_args():
     parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--c4-dir",
+        type=str,
+        default="/home/luis/c4/realnewslike",
+    )
     parser.add_argument("--num-of-docs", type=int, default=10_000)
     parser.add_argument(
         "--num-trials",
@@ -99,4 +105,5 @@ def parse_args():
 
 if __name__ == "__main__":
     args = parse_args()
-    run(args.batch_sizes, args.num_of_docs, args.num_trials)
+    documents = benchmark_utils.load_c4_articles(args.c4_dir, args.num_of_docs)
+    run(args.batch_sizes, documents, args.num_trials)

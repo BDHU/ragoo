@@ -1,5 +1,4 @@
 import argparse
-import gc
 import os
 import sys
 import numpy as np
@@ -13,11 +12,11 @@ from ragoo import QdrantRetriever
 from tests.benchmarks import benchmark_utils
 
 
-def reset_collection(client, collection_name, embedding_size):
+def reset_collection(client, collection_name, embedding_size, distance):
     if distance == "cosine":
         distance = Distance.COSINE
     elif distance == "l2":
-        distance = Distance.Euclid
+        distance = Distance.EUCLID
     else:
         raise ValueError(f"Distance {distance} is not valid.")
 
@@ -31,43 +30,47 @@ def reset_collection(client, collection_name, embedding_size):
     )
 
 
-def load_files(client, collection_name, num_vectors, embedding_size):
+def load_files(client, collection_name, num_vectors, documents, embedding_size, c4):
     vectors = np.random.rand(num_vectors, embedding_size).tolist()
+    documents = [next(c4) for _ in range(num_vectors)]
     client.upload_collection(
         collection_name=collection_name,
         vectors=vectors,
+        payload=documents,
         batch_size=128,
     )
 
 
-def run(distance, num_trials, n_results, increment, end, num_queries, dim=768):
+def run(distance, num_trials, n_results, increment, end, num_queries, c4_dir, dim=768):
     file_count = 0
     num_files = [*range(increment, end + 1, increment)]
 
     client = QdrantRetriever(host="localhost", prefer_grpc=True, timeout=None)
     collection_name = f"qdrant_{distance}"
-    reset_collection(client, collection_name, None, dim)
+    reset_collection(client, collection_name, dim, distance)
 
     times = defaultdict(lambda: defaultdict(lambda: defaultdict(list)))
 
-    for trial in range(num_trials):
+    for _ in range(num_trials):
         file_count = 0
+        c4 = benchmark_utils.iter_c4_articles(c4_dir)
+
         queries = np.random.rand(num_queries, dim).tolist()
-        for _ in range(num_files):
-            load_files(client, collection_name, increment, dim)
+        for _ in range(len(num_files)):
+            load_files(client, collection_name, increment, dim, c4)
             file_count += increment
             for n in n_results:
                 batched_queries = [
                     SearchRequest(vector=v, limit=n, with_payload=True) for v in queries
                 ]
 
-                batch_time = benchmark_utils.batched_query(
-                    client, batched_queries, n_results=n
+                batch_time = benchmark_utils.qdrant_batched_query(
+                    client, collection_name, batched_queries
                 )[0]
                 times[file_count][n]["batched"].append(batch_time)
 
-                sequential_time = benchmark_utils.sequential_query(
-                    client, queries, n_results=n
+                sequential_time = benchmark_utils.qdrant_sequential_query(
+                    client, collection_name, queries, n_results=n
                 )[0]
                 times[file_count][n]["sequential"].append(sequential_time)
 
@@ -107,6 +110,11 @@ def run(distance, num_trials, n_results, increment, end, num_queries, dim=768):
 def parse_args():
     parser = argparse.ArgumentParser()
     parser.add_argument(
+        "--c4-dir",
+        type=str,
+        default="/home/luis/c4/realnewslike",
+    )
+    parser.add_argument(
         "--num-trials",
         type=int,
         default=3,
@@ -114,15 +122,15 @@ def parse_args():
     parser.add_argument(
         "--increment",
         type=int,
-        default=20_000,
+        default=40_000,
     )
     parser.add_argument(
         "--end",
         type=int,
-        default=100_000,
+        default=400_000,
     )
     parser.add_argument("--num-queries", type=int, default=64)
-    parser.add_argument("--n-results", type=int, nargs="+", default=[10, 5])
+    parser.add_argument("--n-results", type=int, nargs="+", default=[5, 10])
     return parser.parse_args()
 
 
@@ -137,4 +145,5 @@ if __name__ == "__main__":
             args.increment,
             args.end,
             args.num_queries,
+            args.c4_dir,
         )

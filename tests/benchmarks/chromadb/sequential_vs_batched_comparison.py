@@ -38,14 +38,14 @@ def run(documents, queries, batch_sizes, num_trials, dim=768):
         for batch_size in batch_sizes:
             curr_queries = queries[offset : offset + batch_size]
 
-            batch_time, _ = benchmark_utils.batched_query(
+            batch_time = benchmark_utils.chromadb_batched_query(
                 batched_client, curr_queries, n_results=1
-            )
+            )[0]
             batch_times[batch_size].append(batch_time)
 
-            sequential_time, _ = benchmark_utils.sequential_query(
+            sequential_time = benchmark_utils.chromadb_sequential_query(
                 sequential_client, curr_queries, n_results=1
-            )
+            )[0]
             sequential_times[batch_size].append(sequential_time)
 
             offset += batch_size

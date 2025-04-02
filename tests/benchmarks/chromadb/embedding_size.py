@@ -39,13 +39,13 @@ def run(embedding_sizes, documents, queries, num_trials):
         )
 
         for _ in range(num_trials):
-            batch_time = benchmark_utils.batched_query(
+            batch_time = benchmark_utils.chromadb_batched_query(
                 sequential_client, queries, n_results=1
             )[0] / len(queries)
 
             batch_times[embedding_size].append(batch_time)
 
-            sequential_time = benchmark_utils.sequential_query(
+            sequential_time = benchmark_utils.chromadb_sequential_query(
                 sequential_client, queries, n_results=1
             )[0] / len(queries)
             sequential_times[embedding_size].append(sequential_time)

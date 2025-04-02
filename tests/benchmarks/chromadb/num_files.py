@@ -50,12 +50,12 @@ def run(
             load_files(c4, increment, client)
             random.shuffle(queries)
             for n in n_results:
-                batch_time = benchmark_utils.batched_query(
+                batch_time = benchmark_utils.chromadb_batched_query(
                     client, queries, n_results=n
                 )[0]
                 times[file_count][n]["batched"].append(batch_time)
 
-                sequential_time = benchmark_utils.sequential_query(
+                sequential_time = benchmark_utils.chromadb_sequential_query(
                     client, queries, n_results=n
                 )[0]
                 times[file_count][n]["sequential"].append(sequential_time)
