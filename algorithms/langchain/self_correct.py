@@ -28,7 +28,68 @@ from ragoo.rag.langchain.llms.chat_models import LangchainChatOpenAI
 from ragoo import Augmenter
 from ragoo.rag.langchain.tools.ddg_search.tool import LangchainDuckDuckGoSearchResults
 
+
+def convert_docs_to_wrapper(docs: List[List[Document]]) -> List[List[Mapping[str, Any]]]:
+    """
+    Convert a list of Langchain Document objects to a list of DocumentWrapper TypedDicts.
+    This is used to ensure compatibility with pickle serialization.
+    """
+    if not docs:
+        return []
+    
+    if isinstance(docs[0], Document):
+        # Already in the correct format, return as is
+        return [[{'content': doc.page_content, 'metadata': doc.metadata} for doc in docs]]
+    elif isinstance(docs[0], list):
+        # Handle the case where docs is a list of lists (e.g., from a loader)
+        result = []
+        for doc_list in docs:
+            if not isinstance(doc_list, list):
+                raise ValueError("Expected a list of lists for documents")
+            wrapper_list = []
+            for doc in doc_list:
+                if not isinstance(doc, Document):
+                    raise ValueError("Expected Document type")
+                wrapper_list.append({'content': doc.page_content, 'metadata': doc.metadata})
+            result.append(wrapper_list)
+        
+        return result
+
+def convert_wrappers_to_docs(wrappers: List[List[Mapping[str, Any]]]) -> List[List[Document]]:
+    """
+    Convert a list of DocumentWrapper TypedDicts back to Langchain Document objects.
+    This is used to ensure compatibility with the Langchain API.
+    """
+    if not wrappers:
+        return []
+    
+    result = []
+    for wrapper_list in wrappers:
+        if not isinstance(wrapper_list, list):
+            raise ValueError("Expected a list of lists for document wrappers")
+        doc_list = []
+        for wrapper in wrapper_list:
+            if not isinstance(wrapper, dict) or 'content' not in wrapper:
+                raise ValueError("Expected each wrapper to be a dict with 'content'")
+            doc_list.append(Document(page_content=wrapper['content'], metadata=wrapper.get('metadata', {})))
+        result.append(doc_list)
+    
+    return result
+
 class LangchainAugmenter(Augmenter):
+    
+    @ragoo.make
+    def process_inputs(
+        self,
+        queries: Union[str | List[str]],
+    ):
+        if isinstance(queries, str):
+            queries = [queries]
+        for q in queries:
+            if not isinstance(q, str):
+                raise ValueError("Queries must be a list of strings")
+        return {'queries': queries}
+    
     @ragoo.make
     def make_final_gen_prompt(
         self,
@@ -36,8 +97,9 @@ class LangchainAugmenter(Augmenter):
         *args: Any,
         **kwargs: Mapping[str, Any],
     ) -> List[str]:
-        contexts = states['docs']
-        queries = [q.content for q in states['queries']]
+        docs_wrapper = states['docs']
+        contexts = convert_wrappers_to_docs(docs_wrapper)
+        queries = states['queries']
         if isinstance(queries, str):
             queries = [queries]
         if len(queries) != len(contexts):
@@ -70,14 +132,15 @@ class LangchainAugmenter(Augmenter):
         )
         
         queries = states['queries']
-        documents = states['docs']
+        documents_wrapper = states['docs']
+        documents = convert_wrappers_to_docs(documents_wrapper)
         if len(queries) != len(documents):
             raise ValueError("Queries and documents must have the same length")
-        grader_prompts = [grade_prompt.format_prompt(document=document, question=query) for query, document in zip(queries, documents)]
+        grader_prompts = [str(grade_prompt.format_prompt(document=document, question=query)) for query, document in zip(queries, documents)]
         return {
             'grader_prompts': grader_prompts,
             'queries': queries,
-            'docs': documents,
+            'docs': documents_wrapper,
         }
     
     @ragoo.make
@@ -87,15 +150,15 @@ class LangchainAugmenter(Augmenter):
         *args: Any,
         **kwargs: Mapping[str, Any],
     ) -> List[str]:
-        grader_outputs = states['grader_outputs']
+        grader_outputs = states['gen_outputs']
         queries = states['queries']
-        docs = states['docs']
+        docs_wrapper = states['docs']
         
-        queries_to_improve = [True if 'yes' in g.content.lower() else False for g in grader_outputs]
+        queries_to_improve = [True if 'yes' in g.lower() else False for g in grader_outputs]
         return {
             'queries_to_improve': queries_to_improve,
             'queries': queries,
-            'docs': docs,
+            'docs': docs_wrapper,
         }
         
     
@@ -108,7 +171,7 @@ class LangchainAugmenter(Augmenter):
     ) -> str:
         queries = states['queries']
         queries_to_improve = states['queries_to_improve']
-        docs = states['docs']
+        docs_wrapper = states['docs']
         
         system = """You a question re-writer that converts an input question to a better version that is optimized \n 
         for web search. Look at the input and try to reason about the underlying semantic intent / meaning but don't output the reasoning process. Simply provide the revised question."""
@@ -125,9 +188,9 @@ class LangchainAugmenter(Augmenter):
         if isinstance(queries, str):
             queries = [queries]
         return {
-            'transformed_prompts' : [re_write_prompt.format(question=q, **kwargs) for q in queries],
+            'transformed_prompts' : [str(re_write_prompt.format(question=q, **kwargs)) for q in queries],
             'queries_to_improve': queries_to_improve,
-            'docs': docs,
+            'docs': docs_wrapper,
         }
     
     @ragoo.make
@@ -139,18 +202,24 @@ class LangchainAugmenter(Augmenter):
     ) -> List[str]:
         web_search_results = states['search_results']
         queries = states['queries']
-        docs = states['docs']
+        docs_wrapper = states['docs']
+        docs = convert_wrappers_to_docs(docs_wrapper)
         
         if web_search_results is None or len(web_search_results) <= 0:
-            return docs
+            return {
+                'docs': docs_wrapper,
+                'queries': queries,
+            }
         if len(docs) != len(web_search_results):
             raise ValueError("Docs and web search results must have the same length")
         for doc, web_search_result in zip(docs, web_search_results):
+            if web_search_result is None:
+                continue
             web_results = "\n".join([w["snippet"] for w in web_search_result])
             web_results = Document(page_content=web_results)
             doc.append(web_results)
         return {
-            'docs': docs,
+            'docs': docs_wrapper,
             'queries': queries,
         }
 
@@ -164,11 +233,10 @@ class TransformChatOpenAI(LangchainChatOpenAI):
         states: Mapping[str, Any],
         *args: Any,
         **kwargs: Mapping[str, Any],
-        # queries: Union[str | List[str]],
     ) -> List[Tuple[str, bool]]:
         transformed_prompts = states['transformed_prompts']
         queries_to_improve = states['queries_to_improve']
-        docs = states['docs']
+        docs_wrapper = states['docs']
         
         if isinstance(transformed_prompts, str):
             transformed_prompts = [transformed_prompts]
@@ -180,7 +248,7 @@ class TransformChatOpenAI(LangchainChatOpenAI):
             query, need_better_query = query_info
             
             if need_better_query:
-                better_query = self.llm.invoke(query)
+                better_query = self.llm.invoke(query).content
                 do_web_search = True
             else:
                 better_query = query
@@ -202,9 +270,9 @@ class TransformChatOpenAI(LangchainChatOpenAI):
                 new_queries.append(future.result()["new_query"]) 
                 do_web_search.append(future.result()["do_web_search"])
         return {
-            "new_queries" : new_queries,
-            "do_web_search": do_web_search,
-            "docs" : docs,
+            'new_queries' : new_queries,
+            'do_web_search': do_web_search,
+            'docs' : docs_wrapper,
         }
     
     
@@ -218,9 +286,26 @@ class GenChatOpenAI(LangchainChatOpenAI):
         states: Mapping[str, Any],
         *args: Any,
         **kwargs: Mapping[str, Any]
-    ) -> BaseMessage:
+    ) -> Mapping[str, str]:
         queries = states['queries']
-        return {'outputs' : self.llm.batch(queries, *args, **kwargs)}
+        results = self.llm.batch(queries, *args, **kwargs)
+        results = [r.content for r in results]
+        return {
+            'outputs' : results
+        }
+    
+    @ragoo.make
+    def batch(self, states, *args, **kwargs):
+        grader_prompts = states['grader_prompts']
+        queries = states['queries']
+        docs = states['docs'] if 'docs' in states else None
+        results = self.llm.batch(grader_prompts)
+        results = [r.content for r in results]
+        return {
+            'gen_outputs': results,
+            'queries': queries,
+            'docs': docs,
+        }
 
 
 class MyDuckDuckSearchResults(LangchainDuckDuckGoSearchResults):
@@ -233,14 +318,14 @@ class MyDuckDuckSearchResults(LangchainDuckDuckGoSearchResults):
     ) -> List[List[Mapping[str, Any]]]:
         new_queries = states['new_queries']
         do_web_search = states['do_web_search']
-        docs = states['docs']
+        docs_wrapper = states['docs']
         
         # Process web search for each query stats in parallel
         results = []
         with concurrent.futures.ThreadPoolExecutor() as executor:
             # Define a helper function to process a single query
             def process_single_query(new_query, do_search: bool):
-                better_query = new_query.content
+                better_query = new_query
                 if do_search:
                     try:
                         return self.web_search_tool.invoke(better_query)
@@ -259,5 +344,5 @@ class MyDuckDuckSearchResults(LangchainDuckDuckGoSearchResults):
         return {
             'search_results': results,
             'queries': new_queries,
-            'docs': docs,
+            'docs': docs_wrapper,
         }

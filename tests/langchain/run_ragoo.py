@@ -58,24 +58,15 @@ def run():
     augmenter = LangchainAugmenter()
 
     ################################################################################
-    questions = {'queries' : ['agent memory', 'chain of thought']}
+    questions = ['agent memory', 'chain of thought']
+    questions = augmenter.process_inputs(questions)
     chroma_outputs = langchain_chroma.invoke(states=questions)
-    
-
-    system = """You are a grader assessing relevance of a retrieved document to a user question. \n 
-        If the document contains keyword(s) or semantic meaning related to the question, grade it as relevant. \n
-        Give a binary score 'yes' or 'no' score to indicate whether the document is relevant to the question."""
-    grade_prompt = ChatPromptTemplate.from_messages(
-        [
-            ("system", system),
-            ("human", "Retrieved document: \n\n {document} \n\n User question: {question}"),
-        ]
-    )
     
     grader_prompts = augmenter.make_grader_prompt(states=chroma_outputs)
         
     inference_server_url = "http://localhost:8000/v1"
-    llm = LangchainChatOpenAI(model="meta-llama/Llama-3.2-3B-Instruct",
+    # llm = LangchainChatOpenAI(model="meta-llama/Llama-3.2-3B-Instruct",
+    llm = GenChatOpenAI(model="meta-llama/Llama-3.2-3B-Instruct",
                     openai_api_key="EMPTY",
                     openai_api_base=inference_server_url,
                     temperature=0.6)
@@ -107,6 +98,7 @@ def run():
 
 if __name__ == "__main__":
     result = run()
+    print("--------- Results ---------")
     print(result)
     rag_calling = ragoo.get_rag(result)
     

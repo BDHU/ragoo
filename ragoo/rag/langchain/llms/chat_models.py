@@ -33,7 +33,7 @@ class LangchainChatOpenAI(Generator):
     ) -> Any:
         grader_prompts = states['grader_prompts']
         queries = states['queries']
-        docs = states['docs']
+        docs = states['docs'] if 'docs' in states else None
         results = self.llm.batch(grader_prompts)
         return {
             'grader_outputs': results,

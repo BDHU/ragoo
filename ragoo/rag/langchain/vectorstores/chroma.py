@@ -9,6 +9,32 @@ import ragoo
 from ragoo import Retriever
 from ragoo.rag.langchain.embeddings.ollama import EmbeddingsConfig, OllamaEmbeddingsConfig
 
+def convert_docs_to_wrapper(docs: List[List[Document]]) -> List[List[Mapping[str, Any]]]:
+    """
+    Convert a list of Langchain Document objects to a list of DocumentWrapper TypedDicts.
+    This is used to ensure compatibility with pickle serialization.
+    """
+    if not docs:
+        return []
+    
+    if isinstance(docs[0], Document):
+        # Already in the correct format, return as is
+        return [[{'content': doc.page_content, 'metadata': doc.metadata} for doc in docs]]
+    elif isinstance(docs[0], list):
+        # Handle the case where docs is a list of lists (e.g., from a loader)
+        result = []
+        for doc_list in docs:
+            if not isinstance(doc_list, list):
+                raise ValueError("Expected a list of lists for documents")
+            wrapper_list = []
+            for doc in doc_list:
+                if not isinstance(doc, Document):
+                    raise ValueError("Expected Document type")
+                wrapper_list.append({'content': doc.page_content, 'metadata': doc.metadata})
+            result.append(wrapper_list)
+        
+        return result
+
 @dataclass
 class LangchainChromaConfig:
     documents: List[Document]
@@ -71,8 +97,10 @@ class LangchainChroma(Retriever):
         queries = states["queries"]
         
         if isinstance(queries, str):
+            retrieved_results = [self.retriever.invoke(queries, *args, **kwargs)]
+            retrieved_results_wrapper = convert_docs_to_wrapper(retrieved_results)
             # For a single query, just invoke directly
-            return {'queries' : queries, 'docs' : self.retriever.invoke(queries, *args, **kwargs)}
+            return {'queries' : queries, 'docs' : retrieved_results_wrapper}
         else:
             # For multiple queries, use a ThreadPoolExecutor to process in parallel
             with concurrent.futures.ThreadPoolExecutor() as executor:
@@ -82,4 +110,5 @@ class LangchainChroma(Retriever):
                 
                 # Map the function to each query and collect the results
                 results = list(executor.map(invoke_with_query, queries))
-                return {'queries' : queries, 'docs' : results}
+                results_wrapper = convert_docs_to_wrapper(results)
+                return {'queries' : queries, 'docs' : results_wrapper}

@@ -99,7 +99,7 @@ class Scheduler:
         logging.info(
             f"[SCH]: Initializing scheduler at address {utils.get_ip_address()}:{utils.SCHEDULER_PORT}"
         )
-        self.computation_graph = utils.load_node_config(sys.argv[1])
+        self.computation_graph = utils.load_node_config(sys.argv[1], logfile=SCHEDULER_LOG_FILENAME)
         num_servers = int(sys.argv[3])
 
         logging.info("[SCH] Waiting for all node servers to register...")
@@ -173,12 +173,18 @@ class Scheduler:
             for request in requests:
                 logging.info(f"[SCH]: Running request {request}")
                 request_id = self._intialize_request(request)
-
                 self.id_to_pipeline_stage[request_id] += 1
                 pipeline_stage = self.id_to_pipeline_stage[request_id]
+                logging.info(f"[SCH]: request_id: {request_id}, pipeline_stage: {pipeline_stage}")
+                logging.info(f"[SCH]: Computation graph length: {len(self.computation_graph)}")
                 if pipeline_stage >= len(self.computation_graph):
                     self._handle_completed_request(request, request_id)
                 else:
+                    # TODO: tentative plan: instead of calling process() immediately, for each component
+                    # in one stage, we define the batch size and allocate a bin for each component,
+                    # whenever, a bin is filled, the process is triggered!
+                    # last, if all requests are exaughsted, we submit all request from all bins that haven't reached
+                    # their max batch sizes. (alternatively, we can use a timeout?)
                     self._process_pipeline_stage(request, request_id, pipeline_stage)
 
     def _format_request(self, request_id, prev, parameters, operation):
