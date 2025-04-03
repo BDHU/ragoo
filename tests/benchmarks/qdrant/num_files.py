@@ -1,5 +1,6 @@
 import argparse
 import os
+import random
 import sys
 import numpy as np
 from collections import defaultdict
@@ -30,56 +31,65 @@ def reset_collection(client, collection_name, embedding_size, distance):
     )
 
 
-def load_files(client, collection_name, num_vectors, documents, embedding_size, c4):
+def load_files(client, collection_name, num_vectors, embedding_size, c4):
     vectors = np.random.rand(num_vectors, embedding_size).tolist()
-    documents = [next(c4) for _ in range(num_vectors)]
+    documents = [{"text": next(c4)} for _ in range(num_vectors)]
     client.upload_collection(
         collection_name=collection_name,
         vectors=vectors,
         payload=documents,
         batch_size=128,
     )
+    warmup(client, embedding_size, collection_name)
 
 
-def run(distance, num_trials, n_results, increment, end, num_queries, c4_dir, dim=768):
-    file_count = 0
-    num_files = [*range(increment, end + 1, increment)]
+def warmup(client, dim, collection_name, num_queries=16):
+    queries = np.random.rand(num_queries, dim).tolist()
+    benchmark_utils.qdrant_sequential_query(
+        client, collection_name, queries, n_results=1
+    )
+
+
+def run(distance, num_trials, n_results, num_queries, c4_dir, dim=768):
+    num_files = [5_000, 10_000, 20_000, 40_000, 80_000]
+    sorted_doc_counts = num_files.copy()
 
     client = QdrantRetriever(host="localhost", prefer_grpc=True, timeout=None)
-    collection_name = f"qdrant_{distance}"
-    reset_collection(client, collection_name, dim, distance)
-
     times = defaultdict(lambda: defaultdict(lambda: defaultdict(list)))
 
-    for _ in range(num_trials):
-        file_count = 0
-        c4 = benchmark_utils.iter_c4_articles(c4_dir)
+    for trial in range(num_trials):
+        np.random.seed(trial)
+        random.shuffle(num_files)
 
         queries = np.random.rand(num_queries, dim).tolist()
-        for _ in range(len(num_files)):
-            load_files(client, collection_name, increment, dim, c4)
-            file_count += increment
+        c4 = benchmark_utils.iter_c4_articles(c4_dir)
+
+        for doc_count in num_files:
+            collection_name = f"qdrant_{distance}_{doc_count}"
+
+            reset_collection(client, collection_name, dim, distance)
+            load_files(client, collection_name, doc_count, dim, c4)
+
             for n in n_results:
                 batched_queries = [
                     SearchRequest(vector=v, limit=n, with_payload=True) for v in queries
                 ]
-
                 batch_time = benchmark_utils.qdrant_batched_query(
                     client, collection_name, batched_queries
                 )[0]
-                times[file_count][n]["batched"].append(batch_time)
+                times[doc_count][n]["batched"].append(batch_time)
 
                 sequential_time = benchmark_utils.qdrant_sequential_query(
                     client, collection_name, queries, n_results=n
                 )[0]
-                times[file_count][n]["sequential"].append(sequential_time)
+                times[doc_count][n]["sequential"].append(sequential_time)
 
     series_list = []
     for n in n_results:
         batched_processing_times = []
         sequential_processing_times = []
 
-        for doc_count in num_files:
+        for doc_count in sorted_doc_counts:
             batch_times = times[doc_count][n]["batched"]
             seq_times = times[doc_count][n]["sequential"]
             batched_processing_times.append(sum(batch_times) / len(batch_times))
@@ -99,7 +109,7 @@ def run(distance, num_trials, n_results, increment, end, num_queries, c4_dir, di
         )
 
     benchmark_utils.plot_line_results(
-        x_values=num_files,
+        x_values=sorted_doc_counts,
         series_list=series_list,
         x_label="Number of Documents",
         y_label="Processing Time (s)",
@@ -117,19 +127,9 @@ def parse_args():
     parser.add_argument(
         "--num-trials",
         type=int,
-        default=3,
+        default=1,
     )
-    parser.add_argument(
-        "--increment",
-        type=int,
-        default=40_000,
-    )
-    parser.add_argument(
-        "--end",
-        type=int,
-        default=400_000,
-    )
-    parser.add_argument("--num-queries", type=int, default=64)
+    parser.add_argument("--num-queries", type=int, default=32)
     parser.add_argument("--n-results", type=int, nargs="+", default=[5, 10])
     return parser.parse_args()
 
@@ -142,8 +142,6 @@ if __name__ == "__main__":
             distance,
             args.num_trials,
             args.n_results,
-            args.increment,
-            args.end,
             args.num_queries,
             args.c4_dir,
         )

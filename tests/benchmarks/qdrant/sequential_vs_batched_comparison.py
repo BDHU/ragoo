@@ -12,7 +12,7 @@ from ragoo import QdrantRetriever
 from tests.benchmarks import benchmark_utils
 
 
-def reset_collection(client, collection_name, vectors, payload, embedding_size):
+def reset_collection(client, collection_name, payload, embedding_size):
     client.recreate_collection(
         collection_name=collection_name,
         vectors_config=VectorParams(
@@ -21,23 +21,24 @@ def reset_collection(client, collection_name, vectors, payload, embedding_size):
             on_disk=True,
         ),
     )
+
+    embedding_matrix = np.random.rand(len(payload), embedding_size).tolist()
     client.upload_collection(
         collection_name=collection_name,
-        vectors=vectors,
+        vectors=embedding_matrix,
         payload=payload,
         batch_size=128,
     )
 
 
-def run(batch_sizes, documents, num_trials, dim=768):
+def run(batch_sizes, payload, num_trials, dim=768):
     client = QdrantRetriever(host="localhost", prefer_grpc=True, timeout=None)
 
     batch_times = defaultdict(list)
     sequential_times = defaultdict(list)
 
-    embedding_matrix = np.random.rand(len(documents), dim).tolist()
     collection_name = "qdrant_sequential_vs_batched"
-    reset_collection(client, collection_name, embedding_matrix, dim, payload=documents)
+    reset_collection(client, collection_name, payload, dim)
 
     for batch_size in batch_sizes:
         queries = np.random.rand(batch_size, dim).tolist()
@@ -105,5 +106,8 @@ def parse_args():
 
 if __name__ == "__main__":
     args = parse_args()
-    documents = benchmark_utils.load_c4_articles(args.c4_dir, args.num_of_docs)
+    documents = [
+        {"text": doc}
+        for doc in benchmark_utils.load_c4_articles(args.c4_dir, args.num_of_docs)
+    ]
     run(args.batch_sizes, documents, args.num_trials)

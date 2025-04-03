@@ -12,7 +12,7 @@ from ragoo import QdrantRetriever
 from tests.benchmarks import benchmark_utils
 
 
-def reset_collection(client, collection_name, vectors, payload, embedding_size):
+def reset_collection(client, collection_name, payload, embedding_size):
     client.recreate_collection(
         collection_name=collection_name,
         vectors_config=VectorParams(
@@ -21,15 +21,17 @@ def reset_collection(client, collection_name, vectors, payload, embedding_size):
             on_disk=True,
         ),
     )
+
+    embedding_matrix = np.random.rand(len(payload), embedding_size).tolist()
     client.upload_collection(
         collection_name=collection_name,
-        vectors=vectors,
+        vectors=embedding_matrix,
         payload=payload,
         batch_size=128,
     )
 
 
-def run(num_trials, embedding_sizes, documents, batch_size):
+def run(num_trials, embedding_sizes, payload, batch_size):
     client = QdrantRetriever(host="localhost", prefer_grpc=True, timeout=None)
 
     batch_times = defaultdict(list)
@@ -37,10 +39,7 @@ def run(num_trials, embedding_sizes, documents, batch_size):
 
     for embedding_size in embedding_sizes:
         collection_name = f"qdrant_{embedding_size}"
-        embedding_matrix = np.random.rand(len(documents), embedding_size).tolist()
-        reset_collection(
-            client, collection_name, embedding_matrix, embedding_size, payload=documents
-        )
+        reset_collection(client, collection_name, payload, embedding_size)
 
         queries = np.random.rand(batch_size, embedding_size).tolist()
         batched_queries = [
@@ -112,5 +111,8 @@ if __name__ == "__main__":
         size *= 2
 
     np.random.seed(42)
-    documents = benchmark_utils.load_c4_articles(args.c4_dir, args.num_of_docs)
+    documents = [
+        {"text": doc}
+        for doc in benchmark_utils.load_c4_articles(args.c4_dir, args.num_of_docs)
+    ]
     run(args.num_trials, embedding_sizes, documents, args.batch_size)
