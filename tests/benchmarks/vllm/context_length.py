@@ -3,11 +3,9 @@ import argparse
 import sys
 import os
 import csv
-from collections import defaultdict
 
 sys.path.append(os.environ["WORKSPACE_DIR"])
 
-import tests
 from tests.benchmarks import benchmark_utils
 
 
@@ -17,16 +15,16 @@ def run(context_len, num_articles, output_token_counts, dump_file):
     process = subprocess.run(
         [
             "python3",
-            "vllm_benchmark.py",
+            "experiment.py",
             "--type",
             "context_length",
-            "--context_length",
+            "--context-length",
             str(context_len),
-            "--num_articles",
+            "--num-articles",
             str(num_articles),
-            "--dump_file",
+            "--dump-file",
             dump_file,
-            "--output_token_counts",
+            "--output-token-counts",
         ]
         + list(map(str, output_token_counts)),
         stdout=sys.stdout,
@@ -40,65 +38,53 @@ def run(context_len, num_articles, output_token_counts, dump_file):
         )
 
 
-def graph_context_length_results(folder, dump_file):
+def graph_context_length_results(dump_file):
     data = {}
     with open(dump_file, "r") as csvfile:
         reader = csv.DictReader(csvfile)
         for row in reader:
             context_length = int(row["context_length"])
-            output_token_count = int(row["output_token_count"])
+            otc = int(row["output_token_count"])
             if context_length not in data:
                 data[context_length] = {
-                    "seq_avg_ttft": {},
+                    "seq_ttft": {},
                     "seq_tpot": {},
                     "seq_latency": {},
                     "batched_ttft": {},
                     "batched_tpot": {},
                     "batched_latency": {},
                 }
-            data[context_length]["seq_avg_ttft"][output_token_count] = float(
-                row["seq_avg_ttft"]
-            )
-            data[context_length]["seq_tpot"][output_token_count] = float(
-                row["seq_tpot"]
-            )
-            data[context_length]["seq_latency"][output_token_count] = float(
-                row["seq_latency"]
-            )
-            data[context_length]["batched_ttft"][output_token_count] = float(
-                row["batched_ttft"]
-            )
-            data[context_length]["batched_tpot"][output_token_count] = float(
-                row["batched_tpot"]
-            )
-            data[context_length]["batched_latency"][output_token_count] = float(
-                row["batched_latency"]
-            )
+            data[context_length]["seq_ttft"][otc] = float(row["seq_ttft"])
+            data[context_length]["seq_tpot"][otc] = float(row["seq_tpot"])
+            data[context_length]["seq_latency"][otc] = float(row["seq_latency"])
+            data[context_length]["batched_ttft"][otc] = float(row["batched_ttft"])
+            data[context_length]["batched_tpot"][otc] = float(row["batched_tpot"])
+            data[context_length]["batched_latency"][otc] = float(row["batched_latency"])
 
     context_lengths = sorted(data.keys())
-
     seq_output_tokens = set()
     batched_output_tokens = set()
+
     for cl in data:
-        seq_output_tokens.update(data[cl]["seq_avg_ttft"].keys())
+        seq_output_tokens.update(data[cl]["seq_ttft"].keys())
         batched_output_tokens.update(data[cl]["batched_ttft"].keys())
+
     seq_output_tokens = sorted(seq_output_tokens)
     batched_output_tokens = sorted(batched_output_tokens)
-
     ttft_series = []
     for otc in seq_output_tokens:
         ttft_series.append(
             {
-                "label": f"TTFT (Sequential, Output Tokens: {otc})",
+                "label": f"Sequential Processing (Output Tokens: {otc})",
                 "values": [
-                    data[cl]["seq_avg_ttft"].get(otc, None) for cl in context_lengths
+                    data[cl]["seq_ttft"].get(otc, None) for cl in context_lengths
                 ],
             }
         )
     for otc in batched_output_tokens:
         ttft_series.append(
             {
-                "label": f"TTFT (Batched, Output Tokens: {otc})",
+                "label": f"Batched Processing (Output Tokens: {otc})",
                 "values": [
                     data[cl]["batched_ttft"].get(otc, None) for cl in context_lengths
                 ],
@@ -107,17 +93,16 @@ def graph_context_length_results(folder, dump_file):
     benchmark_utils.plot_line_results(
         x_values=context_lengths,
         series_list=ttft_series,
-        title="TTFT: Context Length (vLLM)",
-        x_label="Context Length (tokens)",
-        y_label="Time (seconds)",
-        filename=os.path.join(folder, "ttft_context_len_vllm.png"),
+        x_label="Context Length",
+        y_label="Time (s)",
+        filename="vllm_context_length_ttft.png",
     )
 
     tpot_series = []
     for otc in seq_output_tokens:
         tpot_series.append(
             {
-                "label": f"TPOT (Sequential, Output Tokens: {otc})",
+                "label": f"Sequential Processing (Output Tokens: {otc})",
                 "values": [
                     data[cl]["seq_tpot"].get(otc, None) for cl in context_lengths
                 ],
@@ -126,7 +111,7 @@ def graph_context_length_results(folder, dump_file):
     for otc in batched_output_tokens:
         tpot_series.append(
             {
-                "label": f"TPOT (Batched, Output Tokens: {otc})",
+                "label": f"Batched Processing (Output Tokens: {otc})",
                 "values": [
                     data[cl]["batched_tpot"].get(otc, None) for cl in context_lengths
                 ],
@@ -135,17 +120,16 @@ def graph_context_length_results(folder, dump_file):
     benchmark_utils.plot_line_results(
         x_values=context_lengths,
         series_list=tpot_series,
-        title="TPOT: Context Length (vLLM)",
-        x_label="Context Length (tokens)",
-        y_label="Time (seconds)",
-        filename=os.path.join(folder, "tpot_context_len_vllm.png"),
+        x_label="Context Length",
+        y_label="Time (s)",
+        filename="vllm_context_length_tpot.png",
     )
 
     latency_series = []
     for otc in seq_output_tokens:
         latency_series.append(
             {
-                "label": f"Latency (Sequential, Output Tokens: {otc})",
+                "label": f"Sequential Processing (Output Tokens: {otc})",
                 "values": [
                     data[cl]["seq_latency"].get(otc, None) for cl in context_lengths
                 ],
@@ -154,7 +138,7 @@ def graph_context_length_results(folder, dump_file):
     for otc in batched_output_tokens:
         latency_series.append(
             {
-                "label": f"Latency (Batched, Output Tokens: {otc})",
+                "label": f"Batched Processing (Output Tokens: {otc})",
                 "values": [
                     data[cl]["batched_latency"].get(otc, None) for cl in context_lengths
                 ],
@@ -163,44 +147,42 @@ def graph_context_length_results(folder, dump_file):
     benchmark_utils.plot_bar_results(
         x_values=context_lengths,
         series_list=latency_series,
-        title="Latency: Context Length (vLLM)",
-        x_label="Context Length (tokens)",
-        y_label="Time (seconds)",
-        filename=os.path.join(folder, "latency_context_len_vllm.png"),
+        x_label="Context Length",
+        y_label="Time (s)",
+        filename="vllm_context_length.png",
     )
 
 
-def main():
-    parser = argparse.ArgumentParser(description="vLLM Benchmark script")
+def parse_args():
+    parser = argparse.ArgumentParser()
     parser.add_argument(
-        "--context_lengths",
+        "--context-lengths",
         type=int,
         nargs="+",
-        default=[2048, 4096, 8192, 16384, 32768, 65536, 131072],
+        default=[2048, 4096, 8192, 16384, 32768, 65536],
     )
     parser.add_argument(
-        "--output_token_counts", type=int, nargs="+", default=[128, 1024]
+        "--output-token-counts", type=int, nargs="+", default=[128, 1024]
     )
     parser.add_argument(
-        "--num_articles",
+        "--num-articles",
         type=int,
-        default=20,
+        default=16,
     )
     parser.add_argument(
-        "--dump_file",
+        "--dump-file",
         type=str,
         default="context_length_results.csv",
         help="CSV file to dump context length experiment results.",
     )
 
-    args = parser.parse_args()
-    folder = "context_length_benchmark_plots"
-    os.makedirs(folder, exist_ok=True)
-    dump_file = os.path.join(folder, args.dump_file)
-    for context_len in args.context_lengths:
-        run(context_len, args.num_articles, args.output_token_counts, dump_file)
-    graph_context_length_results(folder, dump_file)
+    return parser.parse_args()
 
 
 if __name__ == "__main__":
-    main()
+    args = parse_args()
+
+    for context_len in args.context_lengths:
+        run(context_len, args.num_articles, args.output_token_counts, args.dump_file)
+
+    graph_context_length_results(args.dump_file)

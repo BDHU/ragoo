@@ -4,6 +4,7 @@
 *.png
 *.csv
 *.json
+*.pdf
 __pycache__
 chroma_db
 harry_potter.txt

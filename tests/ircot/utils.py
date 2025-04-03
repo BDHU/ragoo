@@ -60,6 +60,6 @@ if __name__ == "__main__":
             {"label": "RAGOO", "values": args.ragoo},
         ],
         x_label="Batch Size",
-        y_label="Processing Time (s)",
+        y_label="Time (s)",
         filename="ircot",
     )
