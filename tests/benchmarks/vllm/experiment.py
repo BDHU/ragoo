@@ -3,6 +3,7 @@ import sys
 import os
 import torch
 import csv
+from collections import defaultdict
 
 
 sys.path.append(os.environ["WORKSPACE_DIR"])
@@ -39,9 +40,6 @@ def batch_metrics(b_outputs: list[RequestOutput]):
 
     ttft = first_token_time - arrival_time
     tpot = (finished_time - first_token_time) / (total_tokens - 1)
-    print(
-        f"[BATCH]: Based on our TTFT and TPOT we expect a latency of {(ttft + tpot * (total_tokens - 1)):.2f} seconds"
-    )
     return ttft, tpot, finished_time - arrival_time
 
 
@@ -70,10 +68,6 @@ def seq_metrics(
     avg_ttft = total_ttft / batch_size
     tpot = (finished_time - first_token_time) / (total_tokens - 1)
 
-    print(
-        f"[SEQ]: Based on our TTFT and TPOT we expect a latency of {(avg_ttft + tpot * (total_tokens - 1)):.2f} seconds"
-    )
-
     return (
         avg_ttft,
         tpot,
@@ -94,13 +88,11 @@ def seq_gen(llm: LLM, prompts, sampling_params):
 # Batching Experiment
 
 
-def batch_experiment(min_batch, max_batch, output_token_count, c4_dir):
+def batch_experiment(min_batch, max_batch, output_token_count, c4_dir, num_trials):
     llm = LLM(model="meta-llama/Llama-3.2-1B-Instruct")
     sampling_params = get_sampling_params(output_token_count=output_token_count)
 
-    seq_tpots, b_tpots = [], []
-    seq_ttfts, b_ttfts = [], []
-    seq_latencies, b_latencies = [], []
+    results = defaultdict(lambda: defaultdict(list))
 
     batch_sizes = []
     current_batch = min_batch
@@ -114,58 +106,65 @@ def batch_experiment(min_batch, max_batch, output_token_count, c4_dir):
     for batch_size in batch_sizes:
         print(f"--- Running for batch size: {batch_size} ---")
         prompt_subset = prompts[offset : offset + batch_size]
-
-        # Batched processing.
-        torch.cuda.empty_cache()
-        b_elapsed, b_outputs = batched_gen(llm, prompt_subset, sampling_params)
-        b_ttft, b_tpot, b_latency = batch_metrics(b_outputs=b_outputs)
-        print(
-            f"[BATCH]: Sanity Check - vLLM recorded latency = {b_latency:.2f} seconds; manually measured latency = {b_elapsed:.2f} seconds"
-        )
-        b_latencies.append(b_latency)
-        b_tpots.append(b_tpot)
-        b_ttfts.append(b_ttft)
-
-        # Sequential processing.
-        torch.cuda.empty_cache()
-        seq_elapsed, seq_outputs = seq_gen(llm, prompt_subset, sampling_params)
-        seq_ttft, seq_tpot, seq_latency = seq_metrics(seq_outputs=seq_outputs)
-        print(
-            f"[SEQ]: Sanity Check - vLLM recorded latency = {seq_latency:.2f} seconds; manually measured latency = {seq_elapsed:.2f} seconds"
-        )
-        seq_latencies.append(seq_latency)
-        seq_tpots.append(seq_tpot)
-        seq_ttfts.append(seq_ttft)
-
         offset += batch_size
+
+        for _ in range(num_trials):
+            torch.cuda.empty_cache()
+            b_outputs = batched_gen(llm, prompt_subset, sampling_params)[1]
+            b_ttft, b_tpot, b_latency = batch_metrics(b_outputs=b_outputs)
+            results[batch_size]["b_latencies"].append(b_latency)
+            results[batch_size]["b_tpots"].append(b_tpot)
+            results[batch_size]["b_ttfts"].append(b_ttft)
+
+            torch.cuda.empty_cache()
+            seq_outputs = seq_gen(llm, prompt_subset, sampling_params)[1]
+            seq_ttft, seq_tpot, seq_latency = seq_metrics(seq_outputs=seq_outputs)
+            results[batch_size]["seq_latencies"].append(seq_latency)
+            results[batch_size]["seq_tpots"].append(seq_tpot)
+            results[batch_size]["seq_ttfts"].append(seq_ttft)
+
+    avg_b_latencies = []
+    avg_seq_latencies = []
+    avg_b_tpots = []
+    avg_seq_tpots = []
+    avg_b_ttfts = []
+    avg_seq_ttfts = []
+
+    for bs in batch_sizes:
+        avg_b_latencies.append(sum(results[bs]["b_latencies"]) / num_trials)
+        avg_seq_latencies.append(sum(results[bs]["seq_latencies"]) / num_trials)
+        avg_b_tpots.append(sum(results[bs]["b_tpots"]) / num_trials)
+        avg_seq_tpots.append(sum(results[bs]["seq_tpots"]) / num_trials)
+        avg_b_ttfts.append(sum(results[bs]["b_ttfts"]) / num_trials)
+        avg_seq_ttfts.append(sum(results[bs]["seq_ttfts"]) / num_trials)
 
     benchmark_utils.plot_bar_results(
         x_values=batch_sizes,
         series_list=[
-            {"label": "Sequential Processing", "values": seq_latencies},
-            {"label": "Batched Processing", "values": b_latencies},
+            {"label": "Sequential Processing", "values": avg_seq_latencies},
+            {"label": "Batched Processing", "values": avg_b_latencies},
         ],
         x_label="Batch Size",
-        y_label="Processing Time (seconds)",
+        y_label="Time (s)",
         filename="vllm_processing_time",
     )
 
     benchmark_utils.plot_line_results(
         x_values=batch_sizes,
         series_list=[
-            {"label": "Sequential Processing", "values": seq_ttfts},
-            {"label": "Batched Processing", "values": b_ttfts},
+            {"label": "Sequential Processing", "values": avg_seq_ttfts},
+            {"label": "Batched Processing", "values": avg_b_ttfts},
         ],
         x_label="Batch Size",
-        y_label="TTFT (seconds)",
+        y_label="Time (s)",
         filename="vllm_ttft",
     )
 
     benchmark_utils.plot_line_results(
         x_values=batch_sizes,
         series_list=[
-            {"label": "Sequential Processing", "values": seq_tpots},
-            {"label": "Batched Processing", "values": b_tpots},
+            {"label": "Sequential Processing", "values": avg_seq_tpots},
+            {"label": "Batched Processing", "values": avg_b_tpots},
         ],
         x_label="Batch Size",
         y_label="Time (s)",
@@ -185,11 +184,7 @@ def adjust_prompt_length(llm: LLM, prompt: str, target_token_count: int) -> str:
 
 
 def run_context_length_dump(
-    llm,
-    articles,
-    output_token_count,
-    context_length,
-    dump_file,
+    llm, articles, output_token_count, context_length, dump_file, num_trials
 ):
     sampling_params = get_sampling_params(output_token_count=output_token_count)
     prompts = [
@@ -197,49 +192,53 @@ def run_context_length_dump(
         for article in articles
     ]
 
-    # Sequential processing.
-    torch.cuda.empty_cache()
-    seq_elapsed, seq_outputs = seq_gen(llm, prompts, sampling_params)
-    seq_ttft, seq_tpot, seq_latency = seq_metrics(seq_outputs=seq_outputs)
-    print(
-        f"[SEQ] Sanity Check: vLLM recorded latency = {seq_latency:.2f} seconds; manually measured latency = {seq_elapsed:.2f} seconds"
-    )
+    seq_metrics_list = []
+    batched_metrics_list = []
 
-    # Batched processing.
-    torch.cuda.empty_cache()
-    b_elapsed, b_outputs = batched_gen(llm, prompts, sampling_params)
-    b_ttft, b_tpot, b_latency = batch_metrics(b_outputs=b_outputs)
-    print(
-        f"[BATCH] Sanity Check: vLLM recorded latency = {b_latency:.2f} seconds; manually measured latency = {b_elapsed:.2f} seconds"
-    )
+    for trial in range(num_trials):
+        torch.cuda.empty_cache()
+        seq_outputs = seq_gen(llm, prompts, sampling_params)[1]
+        seq_ttft, seq_tpot, seq_latency = seq_metrics(seq_outputs=seq_outputs)
+        seq_metrics_list.append((seq_ttft, seq_tpot, seq_latency))
+
+        torch.cuda.empty_cache()
+        b_outputs = batched_gen(llm, prompts, sampling_params)[1]
+        b_ttft, b_tpot, b_latency = batch_metrics(b_outputs=b_outputs)
+        batched_metrics_list.append((b_ttft, b_tpot, b_latency))
+
+    avg_seq_ttft = sum(m[0] for m in seq_metrics_list) / num_trials
+    avg_seq_tpot = sum(m[1] for m in seq_metrics_list) / num_trials
+    avg_seq_latency = sum(m[2] for m in seq_metrics_list) / num_trials
+
+    avg_b_ttft = sum(m[0] for m in batched_metrics_list) / num_trials
+    avg_b_tpot = sum(m[1] for m in batched_metrics_list) / num_trials
+    avg_b_latency = sum(m[2] for m in batched_metrics_list) / num_trials
 
     file_exists = os.path.isfile(dump_file)
     with open(dump_file, "a", newline="") as csvfile:
-        writer = csv.DictWriter(
-            csvfile,
-            fieldnames=[
-                "context_length",
-                "output_token_count",
-                "seq_avg_ttft",
-                "seq_tpot",
-                "seq_latency",
-                "batched_ttft",
-                "batched_tpot",
-                "batched_latency",
-            ],
-        )
+        fieldnames = [
+            "context_length",
+            "output_token_count",
+            "seq_ttft",
+            "seq_tpot",
+            "seq_latency",
+            "batched_ttft",
+            "batched_tpot",
+            "batched_latency",
+        ]
+        writer = csv.DictWriter(csvfile, fieldnames=fieldnames)
         if not file_exists:
             writer.writeheader()
         writer.writerow(
             {
                 "context_length": context_length,
                 "output_token_count": output_token_count,
-                "seq_avg_ttft": seq_ttft,
-                "seq_tpot": seq_tpot,
-                "seq_latency": seq_latency,
-                "batched_ttft": b_ttft,
-                "batched_tpot": b_tpot,
-                "batched_latency": b_latency,
+                "seq_ttft": avg_seq_ttft,
+                "seq_tpot": avg_seq_tpot,
+                "seq_latency": avg_seq_latency,
+                "batched_ttft": avg_b_ttft,
+                "batched_tpot": avg_b_tpot,
+                "batched_latency": avg_b_latency,
             }
         )
     print(f"Results appended to {dump_file}")
@@ -263,6 +262,7 @@ def parse_args():
         default="/home/luis/c4/realnewslike",
         help="Directory containing the C4 dataset files in .json.gz format.",
     )
+    parser.add_argument("--num-trials", type=int, default=3)
     # Batching parameters
     parser.add_argument("--min-batch", type=int, default=1)
     parser.add_argument("--max-batch", type=int, default=64)
@@ -272,16 +272,14 @@ def parse_args():
         default=1024,
     )
     # Context length parameters (for single-run context length experiment)
-    parser.add_argument("--context-length", type=int, default=None)
-    parser.add_argument("--num-articles", type=int, default=20)
+    parser.add_argument("--num-articles", type=int, default=16)
     parser.add_argument(
         "--output-token-counts", type=int, nargs="+", default=[128, 1024]
     )
+    parser.add_argument("--context-length", type=int)
     parser.add_argument(
         "--dump-file",
         type=str,
-        default="context_length_results.csv",
-        help="CSV file to dump context length experiment results.",
     )
 
     return parser.parse_args()
@@ -295,6 +293,7 @@ def main():
             args.max_batch,
             args.output_token_count,
             args.c4_dir,
+            args.num_trials,
         )
     elif args.type == "context_length":
         context_len = args.context_length
@@ -308,11 +307,12 @@ def main():
         for output_token_count in args.output_token_counts:
             torch.cuda.empty_cache()
             run_context_length_dump(
-                llm=llm,
-                articles=c4_articles,
-                output_token_count=output_token_count,
-                context_length=context_len,
-                dump_file=args.dump_file,
+                llm,
+                c4_articles,
+                output_token_count,
+                context_len,
+                args.dump_file,
+                args.num_trials,
             )
 
 

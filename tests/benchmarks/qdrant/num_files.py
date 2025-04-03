@@ -57,10 +57,7 @@ def run(distance, num_trials, n_results, num_queries, c4_dir, dim=768):
     client = QdrantRetriever(host="localhost", prefer_grpc=True, timeout=None)
     times = defaultdict(lambda: defaultdict(lambda: defaultdict(list)))
 
-    for trial in range(num_trials):
-        np.random.seed(trial)
-        random.shuffle(num_files)
-
+    for _ in range(num_trials):
         queries = np.random.rand(num_queries, dim).tolist()
         c4 = benchmark_utils.iter_c4_articles(c4_dir)
 
@@ -97,14 +94,14 @@ def run(distance, num_trials, n_results, num_queries, c4_dir, dim=768):
 
         series_list.append(
             {
-                "label": f"Batched Processing (n={n})",
-                "values": batched_processing_times,
+                "label": f"Sequential Processing (n={n})",
+                "values": sequential_processing_times,
             }
         )
         series_list.append(
             {
-                "label": f"Sequential Processing (n={n})",
-                "values": sequential_processing_times,
+                "label": f"Batched Processing (n={n})",
+                "values": batched_processing_times,
             }
         )
 
@@ -112,7 +109,7 @@ def run(distance, num_trials, n_results, num_queries, c4_dir, dim=768):
         x_values=sorted_doc_counts,
         series_list=series_list,
         x_label="Number of Documents",
-        y_label="Processing Time (s)",
+        y_label="Time (s)",
         filename=f"qdrant_{distance}",
     )
 
@@ -136,6 +133,10 @@ def parse_args():
 
 if __name__ == "__main__":
     args = parse_args()
+
+    seed = 42
+    np.random.seed(seed)
+    random.seed(seed)
 
     for distance in ["cosine", "l2"]:
         run(

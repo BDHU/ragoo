@@ -73,11 +73,11 @@ def run(batch_sizes, payload, num_trials, dim=768):
     benchmark_utils.plot_line_results(
         x_values=batch_sizes,
         series_list=[
-            {"label": "Batched Processing", "values": batched_processing_times},
             {"label": "Sequential Processing", "values": sequential_processing_times},
+            {"label": "Batched Processing", "values": batched_processing_times},
         ],
         x_label="Number of Queries",
-        y_label="Processing Time (s)",
+        y_label="Time (s)",
         filename="qdrant_sequential_vs_batched_comparison",
     )
 
@@ -110,4 +110,5 @@ if __name__ == "__main__":
         {"text": doc}
         for doc in benchmark_utils.load_c4_articles(args.c4_dir, args.num_of_docs)
     ]
+    np.random.seed(42)
     run(args.batch_sizes, documents, args.num_trials)

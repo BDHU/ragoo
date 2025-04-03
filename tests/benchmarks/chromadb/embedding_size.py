@@ -17,41 +17,30 @@ def run(embedding_sizes, documents, queries, num_trials):
 
     ids = [str(i) for i in range(len(documents))]
     for embedding_size in embedding_sizes:
-        batch_client = ChromaRetriever(
-            collection_name=f"chromadb_batched_{embedding_size}",
+        client = ChromaRetriever(
+            collection_name=f"chromadb_{embedding_size}",
             embedding_function=benchmark_utils.RandomEmbeddingFunction(
                 dim=embedding_size
             ),
         )
-        batch_client.add(
-            ids=ids,
-            documents=documents,
-        )
-        sequential_client = ChromaRetriever(
-            collection_name=f"chromadb_sequential_{embedding_size}",
-            embedding_function=benchmark_utils.RandomEmbeddingFunction(
-                dim=embedding_size
-            ),
-        )
-        sequential_client.add(
+        client.add(
             ids=ids,
             documents=documents,
         )
 
         for _ in range(num_trials):
             batch_time = benchmark_utils.chromadb_batched_query(
-                sequential_client, queries, n_results=1
+                client, queries, n_results=1
             )[0] / len(queries)
 
             batch_times[embedding_size].append(batch_time)
 
             sequential_time = benchmark_utils.chromadb_sequential_query(
-                sequential_client, queries, n_results=1
+                client, queries, n_results=1
             )[0] / len(queries)
             sequential_times[embedding_size].append(sequential_time)
 
-        batch_client.cleanup()
-        sequential_client.cleanup()
+        client.cleanup()
 
     batched_processing_times = [
         sum(batch_times[es]) / len(batch_times[es]) for es in embedding_sizes
@@ -67,11 +56,11 @@ def run(embedding_sizes, documents, queries, num_trials):
     benchmark_utils.plot_line_results(
         x_values=embedding_sizes,
         series_list=[
-            {"label": "Batched Processing", "values": batched_processing_times},
             {"label": "Sequential Processing", "values": sequential_processing_times},
+            {"label": "Batched Processing", "values": batched_processing_times},
         ],
         x_label="Embedding Size",
-        y_label="Processing Time (s)",
+        y_label="Time (s)",
         filename="chromadb_embedding_size",
     )
 

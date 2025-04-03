@@ -51,7 +51,7 @@ def plot():
             x_values=x_values,
             series_list=cosine_series,
             x_label="Number of Documents",
-            y_label="Processing Time (s)",
+            y_label="Time (s)",
             filename="chromadb_num_files_cosine",
         )
 
@@ -60,7 +60,7 @@ def plot():
             x_values=x_values,
             series_list=l2_series,
             x_label="Number of Documents",
-            y_label="Processing Time (s)",
+            y_label="Time (s)",
             filename="chromadb_num_files_l2",
         )
 

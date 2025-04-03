@@ -73,12 +73,12 @@ def run(num_trials, embedding_sizes, payload, batch_size):
     benchmark_utils.plot_line_results(
         embedding_sizes,
         [
-            {"label": "Batched Processing", "values": batched_processing_times},
             {"label": "Sequential Processing", "values": sequential_processing_times},
+            {"label": "Batched Processing", "values": batched_processing_times},
         ],
         x_label="Embedding Size",
-        y_label="Processing Time (s)",
-        filename="qdrant_embedding_size.png",
+        y_label="Time (s)",
+        filename="qdrant_embedding_size",
     )
 
 

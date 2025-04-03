@@ -12,43 +12,35 @@ from data.dataloader import DataLoader
 
 
 def run(documents, queries, batch_sizes, num_trials, dim=768):
-    ids = [f"doc_{i}" for i in range(len(documents))]
-    batched_client = ChromaRetriever(
-        collection_name=f"chromadb_batched",
+    client = ChromaRetriever(
+        collection_name=f"chromadb_seq_batch",
         embedding_function=benchmark_utils.RandomEmbeddingFunction(dim=dim),
     )
-    batched_client.add(
-        ids=ids,
-        documents=documents,
-    )
-    sequential_client = ChromaRetriever(
-        collection_name=f"chromadb_sequential",
-        embedding_function=benchmark_utils.RandomEmbeddingFunction(dim=dim),
-    )
-    sequential_client.add(
-        ids=ids,
+    client.add(
+        ids=[f"doc_{i}" for i in range(len(documents))],
         documents=documents,
     )
 
     batch_times = defaultdict(list)
     sequential_times = defaultdict(list)
 
-    for _ in range(num_trials):
-        offset = 0
-        for batch_size in batch_sizes:
-            curr_queries = queries[offset : offset + batch_size]
+    offset = 0
+    for batch_size in batch_sizes:
+        curr_queries = queries[offset : offset + batch_size]
+        offset += batch_size
 
+        for _ in range(num_trials):
             batch_time = benchmark_utils.chromadb_batched_query(
-                batched_client, curr_queries, n_results=1
+                client, curr_queries, n_results=1
             )[0]
             batch_times[batch_size].append(batch_time)
 
             sequential_time = benchmark_utils.chromadb_sequential_query(
-                sequential_client, curr_queries, n_results=1
+                client, curr_queries, n_results=1
             )[0]
             sequential_times[batch_size].append(sequential_time)
 
-            offset += batch_size
+    client.cleanup()
 
     batched_processing_times = [
         sum(batch_times[bs]) / len(batch_times[bs]) for bs in batch_sizes
@@ -64,8 +56,8 @@ def run(documents, queries, batch_sizes, num_trials, dim=768):
     benchmark_utils.plot_line_results(
         x_values=batch_sizes,
         series_list=[
-            {"label": "Batched Processing", "values": batched_processing_times},
             {"label": "Sequential Processing", "values": sequential_processing_times},
+            {"label": "Batched Processing", "values": batched_processing_times},
         ],
         x_label="Number of Queries",
         y_label="Processing Time (s)",
@@ -98,7 +90,7 @@ if __name__ == "__main__":
     args = parse_args()
     batch_sizes = args.batch_sizes
     num_trials = args.num_trials
-    documents = benchmark_utils.load_c4_articles(args.c4_dir, 10000)
+    documents = benchmark_utils.load_c4_articles(args.c4_dir, 10_000)
 
     class Loader(DataLoader):
         def post_process(self, batch):
