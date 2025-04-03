@@ -195,7 +195,7 @@ def run_context_length_dump(
     seq_metrics_list = []
     batched_metrics_list = []
 
-    for trial in range(num_trials):
+    for _ in range(num_trials):
         torch.cuda.empty_cache()
         seq_outputs = seq_gen(llm, prompts, sampling_params)[1]
         seq_ttft, seq_tpot, seq_latency = seq_metrics(seq_outputs=seq_outputs)

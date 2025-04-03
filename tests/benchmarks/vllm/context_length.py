@@ -182,7 +182,7 @@ def parse_args():
 if __name__ == "__main__":
     args = parse_args()
 
-    # for context_len in args.context_lengths:
-    #     run(context_len, args.num_articles, args.output_token_counts, args.dump_file)
+    for context_len in args.context_lengths:
+        run(context_len, args.num_articles, args.output_token_counts, args.dump_file)
 
     graph_context_length_results(args.dump_file)
