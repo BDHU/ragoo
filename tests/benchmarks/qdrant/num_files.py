@@ -127,7 +127,7 @@ def parse_args():
     parser.add_argument(
         "--num-trials",
         type=int,
-        default=1,
+        default=3,
     )
     parser.add_argument("--num-queries", type=int, default=32)
     parser.add_argument("--n-results", type=int, nargs="+", default=[5, 10])
