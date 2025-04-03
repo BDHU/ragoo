@@ -112,9 +112,7 @@ def plot_line_results(x_values, series_list, x_label, y_label, filename):
         fig.savefig(pdf_filename, dpi=300)
 
 
-def plot_bar_results(
-    x_values, series_list, x_label, y_label, filename
-):
+def plot_bar_results(x_values, series_list, x_label, y_label, filename):
     random.shuffle(color_list)
     plt.style.use("seaborn-v0_8-whitegrid")
     matplotlib.rcParams["text.latex.preamble"] = r"\usepackage{sfmath} \boldmath"
@@ -144,11 +142,11 @@ def plot_bar_results(
     ax1.set_xticklabels(x_values, fontsize=12)
     ax1.set_xlabel(x_label, fontsize=14)
     ax1.set_ylabel(y_label, fontsize=14)
-    
+
     if len(series_list) > 1:
         ax1.legend(fontsize=12, frameon=True, facecolor=(1, 1, 1, 0.5))
     ax1.grid(axis="y", linestyle="--", linewidth=0.5)
-    
+
     fig.tight_layout()
     fig.savefig(filename, dpi=300)
     if not filename.lower().endswith(".pdf"):

@@ -1,6 +1,5 @@
 import argparse
 import os
-import random
 import sys
 import numpy as np
 from collections import defaultdict
@@ -52,7 +51,6 @@ def warmup(client, dim, collection_name, num_queries=16):
 
 def run(distance, num_trials, n_results, num_queries, c4_dir, dim=768):
     num_files = [5_000, 10_000, 20_000, 40_000, 80_000]
-    sorted_doc_counts = num_files.copy()
 
     client = QdrantRetriever(host="localhost", prefer_grpc=True, timeout=None)
     times = defaultdict(lambda: defaultdict(lambda: defaultdict(list)))
@@ -86,7 +84,7 @@ def run(distance, num_trials, n_results, num_queries, c4_dir, dim=768):
         batched_processing_times = []
         sequential_processing_times = []
 
-        for doc_count in sorted_doc_counts:
+        for doc_count in num_files:
             batch_times = times[doc_count][n]["batched"]
             seq_times = times[doc_count][n]["sequential"]
             batched_processing_times.append(sum(batch_times) / len(batch_times))
@@ -106,7 +104,7 @@ def run(distance, num_trials, n_results, num_queries, c4_dir, dim=768):
         )
 
     benchmark_utils.plot_line_results(
-        x_values=sorted_doc_counts,
+        x_values=num_files,
         series_list=series_list,
         x_label="Number of Documents",
         y_label="Time (s)",
@@ -134,9 +132,7 @@ def parse_args():
 if __name__ == "__main__":
     args = parse_args()
 
-    seed = 42
-    np.random.seed(seed)
-    random.seed(seed)
+    np.random.seed(42)
 
     for distance in ["cosine", "l2"]:
         run(
