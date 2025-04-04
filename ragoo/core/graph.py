@@ -374,6 +374,7 @@ def get_rag(output_node: Node):
     for g in graph:
         if hasattr(g, "call_meta"):
             meta = dict(g.call_meta)
+            meta["calling_class"] = g.call_meta['calling_class']  # e.g. the class name of the calling object
             meta["calling_class_init_params"] = get_calling_class_init_params(
                 g.call_meta["func"]
             )

@@ -13,9 +13,9 @@ from collections import defaultdict
 import logging
 import os
 
-output_dir = os.environ["WORKSPACE_DIR"]
-SCHEDULER_LOG_FILENAME = f"{output_dir}/log/scheduler.log"
-os.makedirs(os.path.dirname(f"{output_dir}/log/"), exist_ok=True)
+workspace_dir = os.environ["WORKSPACE_DIR"]
+SCHEDULER_LOG_FILENAME = f"{workspace_dir}/log/scheduler.log"
+os.makedirs(os.path.dirname(f"{workspace_dir}/log/"), exist_ok=True)
 if os.path.exists(SCHEDULER_LOG_FILENAME):
     os.remove(SCHEDULER_LOG_FILENAME)
 logging.basicConfig(
@@ -24,6 +24,7 @@ logging.basicConfig(
     filemode="w",
 )
 
+from orchestration.worker_queue import Worker, WorkerPool, WorkerConfig, WorkerPoolConfig
 
 class SchedulerFront(scheduler_pb2_grpc.SchedulerServicer):
     def __init__(self):
@@ -42,9 +43,10 @@ class SchedulerFront(scheduler_pb2_grpc.SchedulerServicer):
         node_info = json.loads(request.payload)
         node_id = node_info["node_id"]
         node_address = node_info["address"]
+        rag_name = node_info["rag_name"]
         self.id_to_servers[node_id].append(node_address)
         self.lb.add_address(node_id=node_id, address=node_address)
-        logging.info(f"[SCH]: Registered server {node_id} at {node_address}")
+        logging.info(f"[SCH]: Registered server {node_id} at {node_address} of RAG '{rag_name}'")
         return node_pb2.Response(payload="")
 
     def RunRAG(self, request, context):
@@ -53,7 +55,6 @@ class SchedulerFront(scheduler_pb2_grpc.SchedulerServicer):
         request_info = json.loads(request.payload)
         request_info["request_id"] = request_id
         self.request_queue.put(request_info)
-        logging.info(f"[SCH]: Received RAG request {request_id}: {request_info}")
         self.id_to_time[request_id] = {"start_time": time.monotonic(), "end_time": None}
         return node_pb2.Response(payload=str(request_id))
 
@@ -99,6 +100,7 @@ class Scheduler:
         logging.info(
             f"[SCH]: Initializing scheduler at address {utils.get_ip_address()}:{utils.SCHEDULER_PORT}"
         )
+        
         self.computation_graph = utils.load_node_config(sys.argv[1], logfile=SCHEDULER_LOG_FILENAME)
         num_servers = int(sys.argv[3])
 
@@ -122,6 +124,20 @@ class Scheduler:
             self.end_condition = (
                 None if len(sys.argv) <= 5 else lambda output: sys.argv[5] in output
             )
+
+    def worker_pool_init(
+        self,
+        config: WorkerPoolConfig,
+    ):
+        """
+        Initialize the worker pool for the scheduler.
+        :param config: WorkerPoolConfig
+        :return: WorkerPool instance
+        """
+        self.worker_pool = WorkerPool(
+            config=config,
+        )
+        return self.worker_pool
 
     def _intialize_request(self, request):
         request_id = request["request_id"]
@@ -171,7 +187,6 @@ class Scheduler:
         while True:
             requests = self.scheduler_frontend.return_requests()
             for request in requests:
-                logging.info(f"[SCH]: Running request {request}")
                 request_id = self._intialize_request(request)
                 self.id_to_pipeline_stage[request_id] += 1
                 pipeline_stage = self.id_to_pipeline_stage[request_id]
@@ -226,7 +241,7 @@ class Scheduler:
                 )
                 stub.RecvRequest(node_pb2.Request(payload=request_payload))
                 logging.info(
-                    f"[SCH]: Sent request to {address} with payload: {request_payload}",
+                    f"[SCH]: Sent request to {address} with for request_id {request_id} with operation: {operation}",
                 )
 
 

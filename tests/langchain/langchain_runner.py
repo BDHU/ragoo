@@ -24,7 +24,7 @@ def _send_query(stub, query: str, req_id: int) -> str:
                 {
                     "query": query,
                     "parameters": [
-                        {"args": [], "kwargs": {}}, # langchain_chroma.invoke(states=questions)
+                        {"args": [], "kwargs": {}}, # questions = augmenter.process_inputs(questions)
                         {"args": [], "kwargs": {}}, # langchain_chroma.invoke(states=questions)
                         {"args": [], "kwargs": {}},    # grader_prompts = augmenter.make_grader_prompt(states=chroma_outputs)
                         {"args": [], "kwargs": {}},     # grader_outputs = llm.batch(states=grader_prompts)
@@ -101,7 +101,9 @@ if __name__ == "__main__":
         query = batch[0]
         request_id = _send_query(stub, query, req_id=i)
         request_ids.append(request_id)
-        _, batch_time = _wait_for_batch_completion(stub, request_ids)
+        send_time = time.monotonic()  # Record the time the request was sent
+        print(f"Sent query: {query} at time: {send_time}")
+        # _, batch_time = _wait_for_batch_completion(stub, request_ids)
         
-        if i > 3:
+        if i > 18:
             break

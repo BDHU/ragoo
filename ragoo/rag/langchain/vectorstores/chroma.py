@@ -8,6 +8,7 @@ from langchain_core.documents import Document
 import ragoo
 from ragoo import Retriever
 from ragoo.rag.langchain.embeddings.ollama import EmbeddingsConfig, OllamaEmbeddingsConfig
+from ragoo.utils import batch_to_dict, dict_to_batch
 
 def convert_docs_to_wrapper(docs: List[List[Document]]) -> List[List[Mapping[str, Any]]]:
     """
@@ -90,17 +91,18 @@ class LangchainChroma(Retriever):
     @ragoo.make
     def invoke(
         self,
-        states: Mapping[str, Any],
+        states: List[Any],
         *args: Any,
         **kwargs: Mapping[str, Any],
     ) -> List[List[Document]]:
-        queries = states["queries"]
+        queries = states
         
         if isinstance(queries, str):
             retrieved_results = [self.retriever.invoke(queries, *args, **kwargs)]
             retrieved_results_wrapper = convert_docs_to_wrapper(retrieved_results)
             # For a single query, just invoke directly
-            return {'queries' : queries, 'docs' : retrieved_results_wrapper}
+            results = {'queries' : queries, 'docs' : retrieved_results_wrapper}
+            return dict_to_batch(results)  # Ensure the results are in batch format for consistency
         else:
             # For multiple queries, use a ThreadPoolExecutor to process in parallel
             with concurrent.futures.ThreadPoolExecutor() as executor:
@@ -111,4 +113,5 @@ class LangchainChroma(Retriever):
                 # Map the function to each query and collect the results
                 results = list(executor.map(invoke_with_query, queries))
                 results_wrapper = convert_docs_to_wrapper(results)
-                return {'queries' : queries, 'docs' : results_wrapper}
+                results = {'queries' : queries, 'docs' : results_wrapper}
+                return dict_to_batch(results)  # Ensure the results are in batch format for consistency
