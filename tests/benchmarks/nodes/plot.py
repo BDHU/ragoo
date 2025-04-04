@@ -8,10 +8,9 @@ sys.path.append(os.environ["WORKSPACE_DIR"])
 from tests.benchmarks.benchmark_utils import plot_line_results
 from tests.benchmarks.nodes.runner import batch_sizes
 
+
 def parse_args():
-    parser = argparse.ArgumentParser(
-        description="Benchmark Nodes."
-    )
+    parser = argparse.ArgumentParser(description="Benchmark Nodes.")
     parser.add_argument(
         "--single",
         type=float,
@@ -33,8 +32,8 @@ if __name__ == "__main__":
     plot_line_results(
         x_values=batch_sizes,
         series_list=[
-            {"label": "Single-Node", "values": args.ircot},
-            {"label": "Multi-Node", "values": args.ragoo},
+            {"label": "Single-Node", "values": args.single},
+            {"label": "Multi-Node", "values": args.multi},
         ],
         x_label="Batch Size",
         y_label="Processing Time (s)",

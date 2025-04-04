@@ -1,0 +1,114 @@
+import argparse
+import os
+import sys
+import numpy as np
+from collections import defaultdict
+from qdrant_client.models import VectorParams, SearchRequest, Distance
+
+sys.path.append(os.environ["WORKSPACE_DIR"])
+
+import ragoo
+from ragoo import QdrantRetriever
+from tests.benchmarks import benchmark_utils
+
+
+def reset_collection(client, collection_name, payload, embedding_size):
+    client.recreate_collection(
+        collection_name=collection_name,
+        vectors_config=VectorParams(
+            size=embedding_size,
+            distance=Distance.COSINE,
+            on_disk=True,
+        ),
+    )
+
+    embedding_matrix = np.random.rand(len(payload), embedding_size).tolist()
+    client.upload_collection(
+        collection_name=collection_name,
+        vectors=embedding_matrix,
+        payload=payload,
+        batch_size=128,
+    )
+
+
+def run(batch_sizes, payload, num_trials, dim=768):
+    client = QdrantRetriever(host="localhost", prefer_grpc=True, timeout=None)
+
+    batch_times = defaultdict(list)
+    sequential_times = defaultdict(list)
+
+    collection_name = "qdrant_sequential_vs_batched"
+    reset_collection(client, collection_name, payload, dim)
+
+    for batch_size in batch_sizes:
+        queries = np.random.rand(batch_size, dim).tolist()
+        batched_queries = [
+            SearchRequest(vector=v, limit=1, with_payload=True) for v in queries
+        ]
+
+        for _ in range(num_trials):
+            batched_time = benchmark_utils.qdrant_batched_query(
+                client,
+                collection_name,
+                requests=batched_queries,
+            )[0]
+            batch_times[batch_size].append(batched_time)
+
+            sequential_time = benchmark_utils.qdrant_sequential_query(
+                client, collection_name, queries, n_results=1
+            )[0]
+            sequential_times[batch_size].append(sequential_time)
+
+    batched_processing_times = [
+        sum(batch_times[bs]) / len(batch_times[bs]) for bs in batch_sizes
+    ]
+    sequential_processing_times = [
+        sum(sequential_times[bs]) / len(sequential_times[bs]) for bs in batch_sizes
+    ]
+
+    print(
+        f"Batch sizes: {batch_sizes}\nBatched Processing Times: {batched_processing_times}\nSequential Processing Times: {sequential_processing_times}"
+    )
+
+    benchmark_utils.plot_line_results(
+        x_values=batch_sizes,
+        series_list=[
+            {"label": "Sequential Processing", "values": sequential_processing_times},
+            {"label": "Batched Processing", "values": batched_processing_times},
+        ],
+        x_label="Number of Queries",
+        y_label="Time (s)",
+        filename="qdrant_sequential_vs_batched_comparison",
+    )
+
+
+def parse_args():
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--c4-dir",
+        type=str,
+        default="/home/luis/c4/realnewslike",
+    )
+    parser.add_argument("--num-of-docs", type=int, default=10_000)
+    parser.add_argument(
+        "--num-trials",
+        type=int,
+        default=3,
+    )
+    parser.add_argument(
+        "--batch-sizes",
+        type=int,
+        nargs="+",
+        default=[1, 2, 4, 8, 16, 32, 64, 128, 256],
+    )
+    return parser.parse_args()
+
+
+if __name__ == "__main__":
+    args = parse_args()
+    documents = [
+        {"text": doc}
+        for doc in benchmark_utils.load_c4_articles(args.c4_dir, args.num_of_docs)
+    ]
+    np.random.seed(42)
+    run(args.batch_sizes, documents, args.num_trials)
