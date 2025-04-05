@@ -144,7 +144,6 @@ class NodeFront(node_pb2_grpc.NodeServicer):
                             f"Skipping request with different function {func_name} in the batch due to mismatch with {batch_func_name}."
                         )
                         continue
-                    # 
                     args = request.get('args', [])
                     for i, args in enumerate(args):
                         if i < len(batched_args):
@@ -182,6 +181,11 @@ class NodeFront(node_pb2_grpc.NodeServicer):
 
 
 class Node:
+    """ sys argv:
+    
+    - sys.argv[0]: The parameters to init a RAG component
+    - sys.argv[1]: The address of the scheduler (host:port)
+    """
     def __init__(self):
         logging.info(f"[NODE]: Initializing node...")
         self.scheduler_address = f"{sys.argv[2]}:{utils.SCHEDULER_PORT}"
