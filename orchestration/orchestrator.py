@@ -226,10 +226,6 @@ def start_node_worker(host, script, data, *args, **kwargs):
     if loop and "end_condition" in loop:
         ec = loop["end_condition"]
         loop_args.append(f'"{ec}"' if " " in str(ec) else str(ec))
-        
-    batch_size = kwargs.get("batch_size")
-    
-    max_delay = kwargs.get("max_delay")
 
     file_path = f"tmp/config{file_num}.dill"
     file_num += 1
