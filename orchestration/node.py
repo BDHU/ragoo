@@ -79,10 +79,12 @@ class NodeFront(node_pb2_grpc.NodeServicer):
             Helper function to read requests from the queue until max_delay is reached.
             """
             requests_q = OrderedDict()  # Use OrderedDict to maintain requests queue for each function of a RAG component
+            num_requests = 0
             start = time.monotonic()
             while True:
                 while not self.request_queue.empty():
                     req = self.request_queue.get()
+                    num_requests += 1
                     req = json.loads(req)  # Decode the JSON payload to a dict
                     func_name = req.get('func_name', None)
                     if func_name is None:
@@ -144,7 +146,6 @@ class NodeFront(node_pb2_grpc.NodeServicer):
                             f"Skipping request with different function {func_name} in the batch due to mismatch with {batch_func_name}."
                         )
                         continue
-                    # 
                     args = request.get('args', [])
                     for i, args in enumerate(args):
                         if i < len(batched_args):
@@ -182,9 +183,19 @@ class NodeFront(node_pb2_grpc.NodeServicer):
 
 
 class Node:
+    """ sys argv:
+    
+    - sys.argv[0]: The parameters to init a RAG component
+    - sys.argv[1]: The address of the scheduler (host:port)
+    - sys.argv[2]: The Scheduler address
+    - sys.argv[3]: The batch size
+    - sys.argv[4]: The max delay
+    """
     def __init__(self):
         logging.info(f"[NODE]: Initializing node...")
         self.scheduler_address = f"{sys.argv[2]}:{utils.SCHEDULER_PORT}"
+        logging.info(f"[NODE]: batch size is: {sys.argv[3]}")
+        logging.info(f"[NODE]: max delay is: {sys.argv[3]}")
         self.server, self.node_frontend, self.server_address = launch_server()
         self.initialize_component()
         self.register_server()
@@ -233,7 +244,7 @@ class Node:
     def run(self):
         try:
             while True:
-                batched_requests = self.node_frontend.return_requests(batch_size=10, max_delay=0.01)  # TODO adjust
+                batched_requests = self.node_frontend.return_requests(batch_size=32, max_delay=0.1)  # TODO adjust
                 if not batched_requests:
                     # Sleep for a short duration to avoid busy waiting
                     continue
@@ -315,10 +326,6 @@ class Node:
             for response_payload in unpacked_outputs:
                 stub.RecvResponse(scheduler_pb2.Request(payload=response_payload))
 
-        end = time.monotonic()
-        logging.info(
-            f"[NODE {self.server_address} ({self.rag_component})]: Responded in {(end - start):.4f} seconds."
-        )
 
     def process(self, request):
         start = time.monotonic()
@@ -374,7 +381,7 @@ class Node:
 
         end = time.monotonic()
         logging.info(
-            f"[NODE {self.server_address} ({self.rag_component})]: Responded in {(end - start):.4f} seconds."
+            f"[NODE {self.server_address} ({self.rag_component})]: Process finished in {(end - start):.4f} seconds."
         )
 
 

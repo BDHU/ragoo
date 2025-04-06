@@ -1,3 +1,4 @@
+from typing import List, Mapping
 import json
 import os
 import dill
@@ -14,6 +15,14 @@ import logging
 import os
 
 output_dir = os.environ["WORKSPACE_DIR"]
+
+import ragoo
+from ragoo.optimize.optimizer import (optimize,
+                                      OptimizationConfig,
+                                      ClusterConfig,
+                                      assign_ip_to_node)
+from ragoo import Node
+
 ORCHESTRATOR_LOG_FILENAME = f"{output_dir}/log/orchestrator.log"
 os.makedirs(os.path.dirname(f"{output_dir}/log/"), exist_ok=True)
 if os.path.exists(ORCHESTRATOR_LOG_FILENAME):
@@ -25,43 +34,132 @@ logging.basicConfig(
 )
 
 
-def read_config(config_file_path, instance_counts):
-    modes = {}
-    node_counts = {}
-    hosts = []
+def rag_config(
+    num_rag_instances: Mapping[str, int],
+    optimization_config: OptimizationConfig,
+    cluster_config: ClusterConfig,
+):
+    """Configure the RAG components for the orchestrator.
+    """
+    # 1. get the number of RAG components in the graph
+    total_instances = sum([v for _, v in num_rag_instances.items()])
+    if total_instances != len(optimization_config.dependency_graph) or total_instances != optimization_config.num_rag_components:
+        print(f"total_instances: {total_instances}, len(dependency_graph): {len(optimization_config.dependency_graph)}, num_rag_components: {optimization_config.num_rag_components}")
+        raise ValueError(
+            "The number of RAG components in the graph does not match the optimization configuration."
+        )
+    
+    # 2. Perform optimization to get configuration for the RAG pipeline
+    # TODO construct dependency graph from the Node object
+    optimizer_result = optimize(config=optimization_config)
 
+    # 3. Assign ip address/ports to each RAG component
+    # Get List[NodeConfig]
+    # TODO specify co-locating config
+    rag_configurations = assign_ip_to_node(
+        rag_configs=optimizer_result['node_details'],
+        ip_address_pool=cluster_config.ip_addresses,
+        total_nodes=optimizer_result['total_resources_used']
+    )
+    return rag_configurations
+    
+
+
+def read_config(config_file_path, instance_counts):
     with open(config_file_path, "r") as file:
         data = json.load(file)
 
+    # Read global config
     loop = data.get("loop", {})
     ssh_config = data["ssh_config"]
     schd_addr = data["Scheduler"]["address"]
-
+    config_name = data['name']
+    total_batch_size = data.get("total_batch_size")
+    dependency_graph = data.get("dependency_graph")
+    max_nodes = data.get("max_nodes")
+    ip_address_pool = data.get("ip_address_pool")
     rag_info = data["RAG"]
-    for r in rag_info:
-        component = r["name"].strip()
-        count = r["num_instances"]
-        mode = r["mode"].strip()
-        if mode not in MODE_TYPES:
-            raise ValueError(f"Invalid mode type: {mode}")
-        node_counts[component] = count
-        modes[component] = mode
-        address_data = r["address"]
-        component_count = instance_counts[component] * count
-        if isinstance(address_data, str):
-            hosts.extend([r["address"]] * component_count)
-        elif isinstance(address_data, list) and all(
-            isinstance(address, str) for address in address_data
-        ):
-            # Assign addresses in a round-robin fashion
-            for i in range(component_count):
-                hosts.append(address_data[i % len(address_data)])
-        else:
-            raise ValueError(
-                "The address data is neither a string nor a list of strings."
-            )
+        
+    # make OptimizationConfig
+    optim_config = OptimizationConfig(
+        name=config_name,
+        dependency_graph={int(k):v for k, v in dependency_graph.items()},
+        base_latencies=[r.get("base_latency") for r in rag_info],
+        fixed_latencies=[r.get("fixed_latency", 0) for r in rag_info],
+        batch_size_dependent=[r.get("batch_size_dependent") for r in rag_info],
+        minimum_resources=[r.get("minimum_resource") for r in rag_info],
+        maximum_resources=[r.get("maximum_resource") for r in rag_info],
+        total_batch_size=total_batch_size,
+        max_nodes=max_nodes,
+        workload_types=[r.get("workload_type") for r in rag_info],
+    )
+    
+    # make ClusterConfig
+    cluster_config = ClusterConfig(
+        name="",
+        ip_addresses=ip_address_pool,
+    )
+    
+    rag_configurations = rag_config(
+        num_rag_instances=instance_counts,
+        optimization_config=optim_config,
+        cluster_config=cluster_config,
+    )
+    
+    print(rag_configurations)
+    
+    # convert the rag_configurations to the format expected by the orchestrator
+    modes = {}
+    node_counts = {}
+    hosts = {}
+    batch_sizes = {}
+    max_delays = {}
+    
+    for rag_configuration in rag_configurations:
+        node_index = rag_configuration.node_index
+        node_ip = rag_configuration.ip_address
+        node_batch_size = rag_configuration.batch_size
+        node_max_delay = rag_configuration.max_delay
+        assert(rag_configuration.resources == 1), f"Node index {node_index}resources should be 1, found {rag_configuration.resources}. This is not supported by the orchestrator."
+        def get_node_name(node_index):
+            for r in rag_info:
+                if r.get("id") == node_index:
+                    return r["name"].strip()
+            raise ValueError(f"Unable to find node name for index {node_index}")
+        component = get_node_name(node_index)
+        # Initialize the component counter if not exists, or increment it
+        if component not in node_counts: node_counts[component] = 1
+        else: node_counts[component] += 1
+        
+        def get_mode(node_index):
+            for r in rag_info:
+                if r.get("id") == node_index:
+                    mode = r["mode"].strip()
+                    if mode not in MODE_TYPES:
+                        raise ValueError(f"Invalid mode type: {mode}")
+                    return mode
+            raise ValueError(f"Unable to find mode for node index {node_index}")
+        modes[component] = get_mode(node_index)
+        
+        if component not in hosts: hosts[component] = [node_ip]  # Initialize the list of hosts for this component
+        else: hosts[component].append(node_ip)  # Append the IP address to the existing list of hosts for this component
+        
+        if component not in batch_sizes: batch_sizes[component] = [node_batch_size]
+        else: batch_sizes[component].append(node_batch_size)  # Append the batch size for this component 
+        
+        if component not in max_delays: max_delays[component] = [node_max_delay]
+        else: max_delays[component].append(node_max_delay)
 
-    return (node_counts, modes, schd_addr, hosts, ssh_config, loop)
+    return (
+        schd_addr,
+        ssh_config,
+        loop,
+        node_counts,
+        modes,
+        hosts,
+        batch_sizes,
+        max_delays,
+    )
 
 
 def create_dill_file(data):
@@ -103,6 +201,43 @@ def start_process(host, script, data, *args, **kwargs):
 
     logging.info(f"Running command: {command}")
     client.run_command(command, use_pty=False)
+    
+    
+def start_node_worker(host, script, data, *args, **kwargs):
+    """This function is only responsible for starting a node worker process on the specified host.
+    """
+    global file_num
+    logging.info(f"Starting process on host: {host}")
+    if "ssh_config" in kwargs:
+        ssh_config = kwargs["ssh_config"]
+        client = SSHClient(
+            host, user=ssh_config["user"], password=ssh_config["password"]
+        )
+    else:
+        client = SSHClient(host)
+
+    if "server_script" in kwargs:
+        server_script = kwargs["server_script"].strip()
+
+    loop = kwargs.get("loop") or {}
+    loop_args = []
+    if loop and "iterations" in loop:
+        loop_args.append(str(loop["iterations"]))
+    if loop and "end_condition" in loop:
+        ec = loop["end_condition"]
+        loop_args.append(f'"{ec}"' if " " in str(ec) else str(ec))
+
+    file_path = f"tmp/config{file_num}.dill"
+    file_num += 1
+    client.copy_file(create_dill_file(data), file_path)
+
+    command = f"python3 {script} {file_path} {' '.join(arg if isinstance(arg, str) else str(arg) for arg in args)} {' '.join(loop_args)} &"
+
+    if server_script:
+        command = server_script + " && " + command
+
+    logging.info(f"Running command: {command}")
+    client.run_command(command, use_pty=False)
 
 
 def kill_processes(script, host, *args, **kwargs):
@@ -131,6 +266,8 @@ def start_servers(
     hosts,
     ssh_config,
     loop,
+    batch_sizes=None,
+    max_delays=None,
     server_script=None,
 ):
     """
@@ -151,27 +288,43 @@ def start_servers(
         f"{script_dir}scheduler.py",
         computation_graph,
         modes,
-        str(len(hosts)),
+        str(sum(len(host_list) for host_list in hosts.values())),
+        # str(len(hosts)),
         ssh_config=ssh_config,
         loop=loop,
         server_script=server_script,
     )
     node_index = 0
     instantiated_ids = set()
-    for h in hosts:
-        kill_processes("node.py", h, ssh_config=ssh_config)
+    for component_name, host_ips in hosts.items():
+        for h in host_ips:
+            kill_processes("node.py", h, ssh_config=ssh_config)
     for node in computation_graph:
         node_type = node["calling_class"]
         obj_id = node["calling_obj_id"]
         if obj_id not in instantiated_ids and node_type in node_counts:
             instantiated_ids.add(obj_id)
+        
             count = node_counts[node_type]
-            for _ in range(count):
-                start_process(
-                    hosts[node_index],
+            host = hosts[node_type]
+            print("I think here is the problem")
+            print(node_type)
+            print(host)
+            assert(len(host) == count), f"Mismatch in the number of hosts ({len(host)}) and node count ({count}) for {node_type}. Please check your configuration."
+            batch_size = batch_sizes[node_type]
+            assert(len(batch_size) == count), f"Mismatch in the number of batch sizes ({len(batch_size)}) and node count ({count}) for {node_type}. Please check your configuration."
+            max_delay = max_delays[node_type]
+            assert(len(max_delay) == count), f"Mismatch in the number of max delays ({len(max_delay)}) and node count ({count}) for {node_type}. Please check your configuration."
+            
+            for i in range(count):
+                start_node_worker(
+                    host[i],
+                    # args starts
                     f"{script_dir}node.py",
                     node,
                     schd_addr,
+                    batch_size[i],
+                    max_delay[i],
                     ssh_config=ssh_config,
                     server_script=server_script,
                 )
@@ -211,12 +364,14 @@ def run(computation_graph, config_path, server_script=None):
         raise ValueError("A configuration path must be provided")
 
     (
-        node_counts,
-        modes,
         schd_addr,
-        hosts,
         ssh_config,
         loop,
+        node_counts,
+        modes,
+        hosts,
+        batch_sizes,
+        max_delays,
     ) = read_config(
         config_path,
         compute_calling_class_counts(computation_graph),
@@ -226,12 +381,14 @@ def run(computation_graph, config_path, server_script=None):
         raise ValueError("At least one node must be provided")
     logging.info(f"all hosts: {hosts}")
     start_servers(
-        computation_graph,
-        node_counts,
-        get_obj_id_modes(computation_graph, modes),
-        schd_addr,
-        hosts,
-        ssh_config,
-        loop,
+        computation_graph=computation_graph,
+        node_counts=node_counts,
+        modes=get_obj_id_modes(computation_graph, modes),
+        schd_addr=schd_addr,
+        hosts=hosts,
+        ssh_config=ssh_config,
+        loop=loop,
+        batch_sizes=batch_sizes,
+        max_delays=max_delays,
         server_script=server_script,
     )
