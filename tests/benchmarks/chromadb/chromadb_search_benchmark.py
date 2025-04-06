@@ -126,23 +126,3 @@ if args.type == "batching":
     batching_latencies = batching_test(
         vector_store, collection_name, test_vectors, train_vectors, args
     )
-
-    x_values = sorted(seq_latencies.keys())
-    plot_line_results(
-        x_values=x_values,
-        series_list=[
-            {
-                "label": "Sequential Latency",
-                "values": [seq_latencies[x] for x in x_values],
-            },
-            {
-                "label": "Batching Latency",
-                "values": [batching_latencies[x] for x in x_values],
-            },
-        ],
-        title="Latency Comparison: Sequential vs Batching (ChromaDB)",
-        x_label="Number of Requests / Batch Size",
-        y_label="Average Latency (s)",
-        filename="chromadb_latency_comparison.png",
-        figsize=(10, 6),
-    )

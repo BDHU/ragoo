@@ -27,6 +27,7 @@ from ragoo.rag.langchain.embeddings.ollama import OllamaEmbeddingsConfig
 from ragoo.rag.langchain.llms.chat_models import LangchainChatOpenAI
 from ragoo import Augmenter
 from ragoo.rag.langchain.tools.ddg_search.tool import LangchainDuckDuckGoSearchResults
+from ragoo.utils import batch_to_dict, dict_to_batch
 
 
 def convert_docs_to_wrapper(docs: List[List[Document]]) -> List[List[Mapping[str, Any]]]:
@@ -88,7 +89,7 @@ class LangchainAugmenter(Augmenter):
         for q in queries:
             if not isinstance(q, str):
                 raise ValueError("Queries must be a list of strings")
-        return {'queries': queries}
+        return queries
     
     @ragoo.make
     def make_final_gen_prompt(
@@ -97,6 +98,7 @@ class LangchainAugmenter(Augmenter):
         *args: Any,
         **kwargs: Mapping[str, Any],
     ) -> List[str]:
+        states = batch_to_dict(states, keys=['docs', 'queries'])  # Ensure the states are in dictionary format for consistency
         docs_wrapper = states['docs']
         contexts = convert_wrappers_to_docs(docs_wrapper)
         queries = states['queries']
@@ -108,15 +110,13 @@ class LangchainAugmenter(Augmenter):
         Question: {question} 
         Context: {context} 
         Answer:"""
-        return {
-            "queries" : [prompt.format(question=q, context=c, **kwargs) for q, c in zip(queries, contexts)]
-        }
-
+        return [prompt.format(question=q, context=c, **kwargs) for q, c in zip(queries, contexts)]
+    
 
     @ragoo.make
     def make_grader_prompt(
         self,
-        states: Mapping[str, Any],
+        states: List[Any],
         *args: Any,
         **kwargs: Mapping[str, Any],
     ) -> List[PromptValue]:
@@ -131,17 +131,19 @@ class LangchainAugmenter(Augmenter):
             ]
         )
         
+        states = batch_to_dict(states, keys=['queries', 'docs'])  # Ensure the states are in dictionary format for consistency
         queries = states['queries']
         documents_wrapper = states['docs']
         documents = convert_wrappers_to_docs(documents_wrapper)
         if len(queries) != len(documents):
             raise ValueError("Queries and documents must have the same length")
         grader_prompts = [str(grade_prompt.format_prompt(document=document, question=query)) for query, document in zip(queries, documents)]
-        return {
+        results = {
             'grader_prompts': grader_prompts,
             'queries': queries,
             'docs': documents_wrapper,
         }
+        return dict_to_batch(results)  # Ensure the results are in batch format for consistency
     
     @ragoo.make
     def extract_grader_output(
@@ -150,16 +152,18 @@ class LangchainAugmenter(Augmenter):
         *args: Any,
         **kwargs: Mapping[str, Any],
     ) -> List[str]:
+        states = batch_to_dict(states, keys=['gen_outputs', 'queries', 'docs'])  # Ensure the states are in dictionary format for consistency
         grader_outputs = states['gen_outputs']
         queries = states['queries']
         docs_wrapper = states['docs']
         
         queries_to_improve = [True if 'yes' in g.lower() else False for g in grader_outputs]
-        return {
+        results = {
             'queries_to_improve': queries_to_improve,
             'queries': queries,
             'docs': docs_wrapper,
         }
+        return dict_to_batch(results)  # Ensure the results are in batch format for consistency
         
     
     @ragoo.make
@@ -169,6 +173,7 @@ class LangchainAugmenter(Augmenter):
         *args: Any,
         **kwargs: Mapping[str, Any],
     ) -> str:
+        states = batch_to_dict(states, keys=['queries', 'queries_to_improve', 'docs'])  # Ensure the states are in dictionary format for consistency
         queries = states['queries']
         queries_to_improve = states['queries_to_improve']
         docs_wrapper = states['docs']
@@ -187,11 +192,12 @@ class LangchainAugmenter(Augmenter):
         
         if isinstance(queries, str):
             queries = [queries]
-        return {
+        results = {
             'transformed_prompts' : [str(re_write_prompt.format(question=q, **kwargs)) for q in queries],
             'queries_to_improve': queries_to_improve,
             'docs': docs_wrapper,
         }
+        return dict_to_batch(results)  # Ensure the results are in batch format for consistency
     
     @ragoo.make
     def update_docs_with_web_search(
@@ -200,6 +206,7 @@ class LangchainAugmenter(Augmenter):
         *args: Any,
         **kwargs: Mapping[str, Any],
     ) -> List[str]:
+        states = batch_to_dict(states, keys=['search_results', 'queries', 'docs'])  # Ensure the states are in dictionary format for consistency
         web_search_results = states['search_results']
         queries = states['queries']
         docs_wrapper = states['docs']
@@ -218,10 +225,11 @@ class LangchainAugmenter(Augmenter):
             web_results = "\n".join([w["snippet"] for w in web_search_result])
             web_results = Document(page_content=web_results)
             doc.append(web_results)
-        return {
+        results = {
             'docs': docs_wrapper,
             'queries': queries,
         }
+        return dict_to_batch(results)  # Ensure the results are in batch format for consistency
 
 class TransformChatOpenAI(LangchainChatOpenAI):
     def __init__(self, *args: Any, **kwargs: dict[str, Any]):
@@ -234,6 +242,7 @@ class TransformChatOpenAI(LangchainChatOpenAI):
         *args: Any,
         **kwargs: Mapping[str, Any],
     ) -> List[Tuple[str, bool]]:
+        states = batch_to_dict(states, keys=['transformed_prompts', 'queries_to_improve', 'docs'])  # Ensure the states are in dictionary format for consistency
         transformed_prompts = states['transformed_prompts']
         queries_to_improve = states['queries_to_improve']
         docs_wrapper = states['docs']
@@ -269,11 +278,12 @@ class TransformChatOpenAI(LangchainChatOpenAI):
             for future in concurrent.futures.as_completed(futures):
                 new_queries.append(future.result()["new_query"]) 
                 do_web_search.append(future.result()["do_web_search"])
-        return {
+        results = {
             'new_queries' : new_queries,
             'do_web_search': do_web_search,
             'docs' : docs_wrapper,
         }
+        return dict_to_batch(results)  # Ensure the results are in batch format for consistency
     
     
 class GenChatOpenAI(LangchainChatOpenAI):
@@ -287,25 +297,26 @@ class GenChatOpenAI(LangchainChatOpenAI):
         *args: Any,
         **kwargs: Mapping[str, Any]
     ) -> Mapping[str, str]:
-        queries = states['queries']
+        queries = states
         results = self.llm.batch(queries, *args, **kwargs)
         results = [r.content for r in results]
-        return {
-            'outputs' : results
-        }
+        return results
+
     
     @ragoo.make
     def batch(self, states, *args, **kwargs):
+        states = batch_to_dict(states, keys=['grader_prompts', 'queries', 'docs'])  # Ensure the states are in dictionary format for consistency
         grader_prompts = states['grader_prompts']
         queries = states['queries']
         docs = states['docs'] if 'docs' in states else None
         results = self.llm.batch(grader_prompts)
         results = [r.content for r in results]
-        return {
+        results = {
             'gen_outputs': results,
             'queries': queries,
             'docs': docs,
         }
+        return dict_to_batch(results)  # Ensure the results are in batch format for consistency
 
 
 class MyDuckDuckSearchResults(LangchainDuckDuckGoSearchResults):
@@ -316,6 +327,7 @@ class MyDuckDuckSearchResults(LangchainDuckDuckGoSearchResults):
         *args: Any,
         **kwargs: Mapping[str, Any],
     ) -> List[List[Mapping[str, Any]]]:
+        states = batch_to_dict(states, keys=['new_queries', 'do_web_search', 'docs'])  # Ensure the states are in dictionary format for consistency
         new_queries = states['new_queries']
         do_web_search = states['do_web_search']
         docs_wrapper = states['docs']
@@ -341,8 +353,9 @@ class MyDuckDuckSearchResults(LangchainDuckDuckGoSearchResults):
             # Collect results in the order they complete
             for future in concurrent.futures.as_completed(futures):
                 results.append(future.result())
-        return {
+        results = {
             'search_results': results,
             'queries': new_queries,
             'docs': docs_wrapper,
         }
+        return dict_to_batch(results)

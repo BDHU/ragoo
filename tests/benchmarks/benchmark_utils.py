@@ -68,13 +68,18 @@ def set_size(width, fraction=1):
     return fig_dim
 
 
-def plot_line_results(x_values, series_list, x_label, y_label, filename):
+def plot_helper():
     plt.style.use("seaborn-v0_8-whitegrid")
     matplotlib.rcParams["text.latex.preamble"] = r"\usepackage{sfmath} \boldmath"
     matplotlib.rcParams["pdf.fonttype"] = 42
     matplotlib.rcParams["ps.fonttype"] = 42
     matplotlib.rcParams["font.family"] = "Times New Roman"
     plt.rc("axes", linewidth=2.5)
+
+
+def plot_line_results(x_values, series_list, x_label, y_label, filename):
+    print("Plotting line results with series_list:", series_list)
+    plot_helper()
 
     fig, ax1 = plt.subplots(
         1,
@@ -112,15 +117,12 @@ def plot_line_results(x_values, series_list, x_label, y_label, filename):
         fig.savefig(pdf_filename, dpi=300)
 
 
-def plot_bar_results(x_values, series_list, x_label, y_label, filename):
+def plot_bar_results(
+    x_values, series_list, x_label, y_label, filename, label_on_top=False
+):
+    print("Plotting bar results with series_list:", series_list)
+    plot_helper()
     random.shuffle(color_list)
-    plt.style.use("seaborn-v0_8-whitegrid")
-    matplotlib.rcParams["text.latex.preamble"] = r"\usepackage{sfmath} \boldmath"
-    matplotlib.rcParams["pdf.fonttype"] = 42
-    matplotlib.rcParams["ps.fonttype"] = 42
-    matplotlib.rcParams["font.family"] = "Times New Roman"
-    plt.rc("axes", linewidth=2.5)
-
     fig, ax1 = plt.subplots(1, 1, figsize=set_size(505.81))
 
     num_series = len(series_list)
@@ -144,7 +146,17 @@ def plot_bar_results(x_values, series_list, x_label, y_label, filename):
     ax1.set_ylabel(y_label, fontsize=14)
 
     if len(series_list) > 1:
-        ax1.legend(fontsize=12, frameon=True, facecolor=(1, 1, 1, 0.5))
+        if label_on_top:
+            ax1.legend(
+                fontsize=12,
+                frameon=True,
+                facecolor=(1, 1, 1, 0.5),
+                loc="upper center",
+                bbox_to_anchor=(0.5, 1.15),
+            )
+        else:
+            ax1.legend(fontsize=12, frameon=True, facecolor=(1, 1, 1, 0.5))
+
     ax1.grid(axis="y", linestyle="--", linewidth=0.5)
 
     fig.tight_layout()
@@ -212,16 +224,28 @@ class RandomEmbeddingFunction:
         return [np.random.rand(self.dim).tolist() for _ in input]
 
 
-# ChromaDB
+# Chroma
 @timer_decorator
-def chromadb_batched_query(client, queries, n_results):
-    client.query(query_texts=queries, n_results=n_results).get()
+def chroma_batched_query(client, n_results, query_texts=None, query_embeddings=None):
+    if query_embeddings is not None:
+        return client.query(
+            query_embeddings=query_embeddings, n_results=n_results
+        ).get()
+    return client.query(query_texts=query_texts, n_results=n_results).get()
 
 
 @timer_decorator
-def chromadb_sequential_query(client, queries, n_results):
-    for qt in queries:
-        client.query(query_texts=[qt], n_results=n_results).get()
+def chroma_sequential_query(client, n_results, query_texts=None, query_embeddings=None):
+    results = []
+    if query_embeddings is not None:
+        for vector in query_embeddings:
+            results.append(
+                client.query(query_embeddings=[vector], n_results=n_results).get()
+            )
+    else:
+        for qt in query_texts:
+            results.append(client.query(query_texts=[qt], n_results=n_results).get())
+    return results
 
 
 # Qdrant

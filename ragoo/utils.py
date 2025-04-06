@@ -1,3 +1,5 @@
+from typing import List, Any, Mapping
+from collections import OrderedDict
 import functools, inspect
 from functools import wraps
 
@@ -58,3 +60,46 @@ def add(func):
         return callModule()(func, *args, **kwargs)
 
     return wrapper
+
+def batch_to_dict(batch: List[Any], keys: List[str]):
+    """
+    Convert a batch of items to a dictionary.
+    This is a helper function to convert a list of items into a dictionary format.
+    """
+    if not isinstance(batch, list):
+        raise ValueError("Expected a list for the batch.")
+    if len(batch) <= 0:
+        raise ValueError("Batch cannot be empty.")
+    num_elements = len(batch[0])
+    if num_elements != len(keys):
+        raise ValueError(f"Number of elements in the batch ({num_elements}) does not match the number of keys ({len(keys)}).")
+    
+    results = OrderedDict()  # Use OrderedDict to maintain the order of keys
+    for i, k in enumerate(keys):
+        results[k] = [item[i] for item in batch]
+    return results
+
+def dict_to_batch(state: Mapping[str, Any]) -> List[List[Any]]:
+    """
+    Convert a dictionary of lists back to a list of lists (or tuples).
+    This is the inverse of `batch_to_dict`.
+    """
+    if not isinstance(state, dict):
+        raise ValueError("Expected a dictionary for the state.")
+    
+    keys = list(state.keys())
+    if not keys:
+        return []
+    
+    # Check all lists in the state have the same length
+    length = len(state[keys[0]])
+    for k in keys:
+        if len(state[k]) != length:
+            raise ValueError(f"All lists in the state must have the same length. Key '{k}' has length {len(state[k])}.")
+
+    # Construct the batch
+    batch = []
+    for i in range(length):
+        batch.append([state[k][i] for k in keys])
+    
+    return batch

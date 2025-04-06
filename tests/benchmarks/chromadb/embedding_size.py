@@ -18,7 +18,7 @@ def run(embedding_sizes, documents, queries, num_trials):
     ids = [str(i) for i in range(len(documents))]
     for embedding_size in embedding_sizes:
         client = ChromaRetriever(
-            collection_name=f"chromadb_{embedding_size}",
+            collection_name=f"chroma_{embedding_size}",
             embedding_function=benchmark_utils.RandomEmbeddingFunction(
                 dim=embedding_size
             ),
@@ -29,14 +29,14 @@ def run(embedding_sizes, documents, queries, num_trials):
         )
 
         for _ in range(num_trials):
-            batch_time = benchmark_utils.chromadb_batched_query(
-                client, queries, n_results=1
+            batch_time = benchmark_utils.chroma_batched_query(
+                client, query_texts=queries, n_results=1
             )[0] / len(queries)
 
             batch_times[embedding_size].append(batch_time)
 
-            sequential_time = benchmark_utils.chromadb_sequential_query(
-                client, queries, n_results=1
+            sequential_time = benchmark_utils.chroma_sequential_query(
+                client, query_texts=queries, n_results=1
             )[0] / len(queries)
             sequential_times[embedding_size].append(sequential_time)
 
@@ -61,7 +61,7 @@ def run(embedding_sizes, documents, queries, num_trials):
         ],
         x_label="Embedding Size",
         y_label="Time (s)",
-        filename="chromadb_embedding_size",
+        filename="chroma_embedding_size",
     )
 
 
