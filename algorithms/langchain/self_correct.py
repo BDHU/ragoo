@@ -317,6 +317,13 @@ class GenChatOpenAI(LangchainChatOpenAI):
             'docs': docs,
         }
         return dict_to_batch(results)  # Ensure the results are in batch format for consistency
+    
+class GraderChatOpenAI(GenChatOpenAI):
+    """
+    This is used so that we can avoid duplicate in computational graphs
+    """
+    def __init__(self, *args: Any, **kwargs: dict[str, Any]):
+        super().__init__(*args, **kwargs)
 
 
 class MyDuckDuckSearchResults(LangchainDuckDuckGoSearchResults):

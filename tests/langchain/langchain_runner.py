@@ -107,3 +107,5 @@ if __name__ == "__main__":
         
         if i > 18:
             break
+    
+    _, batch_time = _wait_for_batch_completion(stub, request_ids)
