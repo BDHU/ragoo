@@ -88,6 +88,25 @@ class ChromaRetriever(Retriever):
                 collection_name, metadata=metadata
             )
 
+    def recreate_collection(
+        self,
+        collection_name: str,
+        embedding_function=None,
+        metadata=None,
+    ):
+        """
+        Recreate the collection with the given name and embedding function.
+        Args:
+            collection_name (str): The name of the collection.
+            embedding_function: The embedding function to use.
+            metadata: Metadata for the collection.
+        """
+        self.collection = self.client.get_or_create_collection(
+            collection_name,
+            embedding_function=embedding_function,
+            metadata=metadata,
+        )
+
     def get_init_params(self):
         return self.init_params
 

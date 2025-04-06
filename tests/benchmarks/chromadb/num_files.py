@@ -43,20 +43,20 @@ def run(distance, num_trials, n_results, num_queries, c4_dir, dataloader, dim=76
 
         for doc_count in num_files:
             client = ChromaRetriever(
-                collection_name=f"chromadb_{distance}_{trial}",
+                collection_name=f"chroma_{distance}_{trial}",
                 embedding_function=benchmark_utils.RandomEmbeddingFunction(dim=768),
                 metadata={"hnsw:space": distance},
             )
             load_files(c4, doc_count, client, dim)
 
             for n in n_results:
-                batch_time = benchmark_utils.chromadb_batched_query(
-                    client, queries, n_results=n
+                batch_time = benchmark_utils.chroma_batched_query(
+                    client, query_texts=queries, n_results=n
                 )[0]
                 times[doc_count][n]["batched"].append(batch_time)
 
-                sequential_time = benchmark_utils.chromadb_sequential_query(
-                    client, queries, n_results=n
+                sequential_time = benchmark_utils.chroma_sequential_query(
+                    client, query_texts=queries, n_results=n
                 )[0]
                 times[doc_count][n]["sequential"].append(sequential_time)
 
@@ -91,7 +91,7 @@ def run(distance, num_trials, n_results, num_queries, c4_dir, dataloader, dim=76
         series_list=series_list,
         x_label="Number of Documents",
         y_label="Time (s)",
-        filename=f"chromadb_{distance}",
+        filename=f"chroma_{distance}",
     )
 
 
