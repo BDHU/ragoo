@@ -26,12 +26,9 @@ def _send_query(stub, query: str) -> str:
                     "query": query,
                     "parameters": [
                         {"args": [], "kwargs": {}},
-                        {
-                            "args": [],
-                            "kwargs": {"n_results": 1, "include": ["documents"]},
-                        },
                         {"args": [], "kwargs": {}},
-                        {"args": [5], "kwargs": {}},
+                        {"args": [], "kwargs": {}},
+                        {"args": [], "kwargs": {}},
                         {"args": [query], "kwargs": {}},
                         {"args": [], "kwargs": {}},
                     ],
@@ -100,7 +97,6 @@ if __name__ == "__main__":
     args = parser.parse_args()
 
     batch_sizes = [1, 2, 4, 8, 16, 32, 64]
-    total_queries = sum(batch_sizes) * args.num_trials
     all_batch_times = {size: [] for size in batch_sizes}
 
     dataloader = HippoRAGLoader(
@@ -111,7 +107,7 @@ if __name__ == "__main__":
         default_batch=1,
     )
 
-    queries = dataloader.get_random_batch(batch_size=total_queries)
+    queries = dataloader.get_random_batch(batch_size=sum(batch_sizes) * args.num_trials)
 
     channel = grpc.insecure_channel(f"{args.scheduler_address}:{utils.SCHEDULER_PORT}")
     stub = scheduler_pb2_grpc.SchedulerStub(channel)

@@ -189,7 +189,7 @@ class HippoRAGRetriever(Retriever):
     def personalized_pagerank(self, top_matches):
         query_nodes = list(set(chain.from_iterable(top_matches["documents"])))
         node_specificity = {}
-        
+
         for node in self.kg.nodes:
             if node not in self.noun_phrase_index:
                 node_specificity[node] = 0.0
@@ -212,7 +212,9 @@ class HippoRAGRetriever(Retriever):
                 for node, weight in personalization_weights.items()
             }
         else:
-            personalization = {node: 1.0 / self.kg.number_of_nodes() for node in self.kg.nodes()}
+            personalization = {
+                node: 1.0 / self.kg.number_of_nodes() for node in self.kg.nodes()
+            }
 
         scores = nx.pagerank(self.kg, personalization=personalization, alpha=self.alpha)
         return sorted(scores.items(), key=lambda x: x[1], reverse=True)

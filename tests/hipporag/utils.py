@@ -8,38 +8,32 @@ sys.path.append(os.environ["WORKSPACE_DIR"])
 from tests.benchmarks.benchmark_utils import plot_line_results
 from data.dataloader import DataLoader
 
-sub = lambda text: re.sub(r"[^a-zA-Z0-9 '-,.]", "", text)
-
 
 class HippoRAGLoader(DataLoader):
     def post_process(self, batch):
-        return [sub(b) for b in batch["question"]]
+        return [b for b in batch["question"]]
 
 
 def parse_args():
-    parser = argparse.ArgumentParser(
-        description="Benchmark HippoRAG and RAGOO HippoRAG throughput."
-    )
+    parser = argparse.ArgumentParser()
     parser.add_argument(
         "--batch-sizes",
         type=int,
         nargs="+",
         default=[1, 2, 4, 8, 16, 32],
-        help="Batch sizes (x-axis).",
+        help="Batch Sizes",
     )
     parser.add_argument(
-        "--hipporag-throughput",
+        "--hipporag",
         type=float,
         nargs="+",
         required=True,
-        help="Throughput values for HippoRAG.",
     )
     parser.add_argument(
-        "--ragoo-throughput",
+        "--ragoo",
         type=float,
         nargs="+",
         required=True,
-        help="Throughput values for HippoRAG (RAGOO).",
     )
     return parser.parse_args()
 
@@ -56,13 +50,12 @@ if __name__ == "__main__":
     )
 
     plot_line_results(
-        title="HippoRAG Throughput Comparison",
         x_values=args.batch_sizes,
         series_list=[
             {"label": "HippoRAG", "values": args.hipporag_throughput},
             {"label": "RAGOO", "values": args.ragoo_throughput},
         ],
         x_label="Batch Size",
-        y_label="Tokens per Second",
-        filename="HippoRAG",
+        y_label="Time (s)",
+        filename="hipporag",
     )
