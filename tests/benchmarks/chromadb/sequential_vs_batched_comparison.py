@@ -13,7 +13,7 @@ from data.dataloader import DataLoader
 
 def run(documents, queries, batch_sizes, num_trials, dim=768):
     client = ChromaRetriever(
-        collection_name=f"chromadb_seq_batch",
+        collection_name=f"chroma_seq_batch",
         embedding_function=benchmark_utils.RandomEmbeddingFunction(dim=dim),
     )
     client.add(
@@ -30,13 +30,13 @@ def run(documents, queries, batch_sizes, num_trials, dim=768):
         offset += batch_size
 
         for _ in range(num_trials):
-            batch_time = benchmark_utils.chromadb_batched_query(
-                client, curr_queries, n_results=1
+            batch_time = benchmark_utils.chroma_batched_query(
+                client, query_texts=curr_queries, n_results=1
             )[0]
             batch_times[batch_size].append(batch_time)
 
-            sequential_time = benchmark_utils.chromadb_sequential_query(
-                client, curr_queries, n_results=1
+            sequential_time = benchmark_utils.chroma_sequential_query(
+                client, query_texts=curr_queries, n_results=1
             )[0]
             sequential_times[batch_size].append(sequential_time)
 
@@ -61,7 +61,7 @@ def run(documents, queries, batch_sizes, num_trials, dim=768):
         ],
         x_label="Number of Queries",
         y_label="Processing Time (s)",
-        filename="chromadb_sequential_vs_batched_comparison",
+        filename="chroma_sequential_vs_batched_comparison",
     )
 
 
