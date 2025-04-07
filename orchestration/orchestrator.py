@@ -58,7 +58,6 @@ def rag_config(
         optimizer_result = optimize(config=optimization_config)
     else:
         optimizer_result = dry_optimize(config=optimization_config)
-    optimizer_result = optimize(config=optimization_config)
 
     # 3. Assign ip address/ports to each RAG component
     # Get List[NodeConfig]
