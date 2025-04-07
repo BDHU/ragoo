@@ -191,7 +191,7 @@ class OptimizationConfig:
     max_nodes: int # number of nodes/machines available for processing
     workload_types: list[str] | str # workload types for each node, can be a single type or a list of types
     user_specified_batch_sizes: list[int] # user specified batch sizes for each node, if optimization is used this will be ignored
-    
+
     def __post_init__(self):
         for fixed_lat, b_d in zip(self.fixed_latencies, self.batch_size_dependent):
             if fixed_lat > 0 and b_d:

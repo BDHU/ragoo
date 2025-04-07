@@ -67,7 +67,7 @@ class NodeFront(node_pb2_grpc.NodeServicer):
         batch_size: int,
         max_delay: float,
         disable_delay: bool = False,    # disable delay for testing
-        enfore_batch_size: bool = False,    # enforce batch size for testing, will disable delay
+        enforce_batch_size: bool = False,    # enforce batch size for testing, will disable delay
     ):
         """This function will return a batch for Node to process.
         It will either deque the number of requests based on the configured batch size,
@@ -113,7 +113,7 @@ class NodeFront(node_pb2_grpc.NodeServicer):
                         )
                         return [results]
                 
-                if enfore_batch_size:
+                if enforce_batch_size:
                     assert(disable_delay is True), "Enforcing batch size should disable delay"
                     # If we are enforcing batch size, we will wait until the queue is empty
                     continue
@@ -277,8 +277,9 @@ class Node:
                     batch_size=self.batch_size,
                     max_delay=self.max_delay,
                     disable_delay=False,
-                    enfore_batch_size=False,
+                    enforce_batch_size=False,
                 )  # TODO adjust
+
                 if not batched_requests:
                     # Sleep for a short duration to avoid busy waiting
                     continue

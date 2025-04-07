@@ -53,10 +53,12 @@ def rag_config(
     
     # 2. Perform optimization to get configuration for the RAG pipeline
     # TODO construct dependency graph from the Node object
+
     if do_optimization:
         optimizer_result = optimize(config=optimization_config)
     else:
         optimizer_result = dry_optimize(config=optimization_config)
+    optimizer_result = optimize(config=optimization_config)
 
     # 3. Assign ip address/ports to each RAG component
     # Get List[NodeConfig]
@@ -75,6 +77,7 @@ def setup_config(
     instance_counts,
     do_optimization=True,
 ):
+
     with open(config_file_path, "r") as file:
         data = json.load(file)
 
