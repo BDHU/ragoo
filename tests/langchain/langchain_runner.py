@@ -105,5 +105,7 @@ if __name__ == "__main__":
         print(f"Sent query: {query} at time: {send_time}")
         # _, batch_time = _wait_for_batch_completion(stub, request_ids)
         
-        if i > 18:
+        if i >= 63:
             break
+    
+    _, batch_time = _wait_for_batch_completion(stub, request_ids)

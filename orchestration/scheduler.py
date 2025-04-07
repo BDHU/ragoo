@@ -241,7 +241,7 @@ class Scheduler:
                 )
                 stub.RecvRequest(node_pb2.Request(payload=request_payload))
                 logging.info(
-                    f"[SCH]: Sent request to {address} with for request_id {request_id} with operation: {operation}",
+                    f"[SCH]: Sent request to {address} with for request_id {request_id}",
                 )
 
 

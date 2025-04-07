@@ -62,7 +62,13 @@ class NodeFront(node_pb2_grpc.NodeServicer):
         self.request_queue.put(request.payload)
         return node_pb2.Response(payload="")
 
-    def return_requests(self, batch_size, max_delay):
+    def return_requests(
+        self,
+        batch_size: int,
+        max_delay: float,
+        disable_delay: bool = False,    # disable delay for testing
+        enfore_batch_size: bool = False,    # enforce batch size for testing, will disable delay
+    ):
         """This function will return a batch for Node to process.
         It will either deque the number of requests based on the configured batch size,
         or return all the requests in the queue if the queue size is less than the batch.
@@ -79,10 +85,12 @@ class NodeFront(node_pb2_grpc.NodeServicer):
             Helper function to read requests from the queue until max_delay is reached.
             """
             requests_q = OrderedDict()  # Use OrderedDict to maintain requests queue for each function of a RAG component
+            num_requests = 0
             start = time.monotonic()
             while True:
                 while not self.request_queue.empty():
                     req = self.request_queue.get()
+                    num_requests += 1
                     req = json.loads(req)  # Decode the JSON payload to a dict
                     func_name = req.get('func_name', None)
                     if func_name is None:
@@ -99,15 +107,36 @@ class NodeFront(node_pb2_grpc.NodeServicer):
                             if k != func_name:  # skip the current function's because it will be processed in the batch
                                 for item in v:
                                     self.request_queue.put(json.dumps(item))
+                        end = time.monotonic()
+                        logging.info(
+                            f"[NODE]: Queue Processed {num_requests} requests in {(end - start):.4f} seconds."
+                        )
                         return [results]
+                
+                if enfore_batch_size:
+                    assert(disable_delay is True), "Enforcing batch size should disable delay"
+                    # If we are enforcing batch size, we will wait until the queue is empty
+                    continue
+
                 # If the queue is empty, wait for a bit before checking again
-                if time.monotonic() - start >= max_delay:
-                    if len(requests_q) <= 0:
-                        return None
-                    else:
+                if not disable_delay:
+                    if time.monotonic() - start >= max_delay:
+                        if len(requests_q) <= 0:
+                            return None
+                        else:
+                            logging.info(
+                                f"[NODE]: Queue become empty. Processed {num_requests} requests in {(time.monotonic() - start):.4f} seconds."
+                            )
+                            leftover_requests = []
+                            for _, v in requests_q.items():
+                                if len(v) > 0:  # Return the remaining requests in the queue as a batch
+                                    leftover_requests.append(v)
+                            return leftover_requests
+                else:
+                    if len(requests_q) > 0:
                         leftover_requests = []
                         for _, v in requests_q.items():
-                            if len(v) > 0:  # Return the remaining requests in the queue as a batch
+                            if len(v) > 0:
                                 leftover_requests.append(v)
                         return leftover_requests
                                 
@@ -144,7 +173,6 @@ class NodeFront(node_pb2_grpc.NodeServicer):
                             f"Skipping request with different function {func_name} in the batch due to mismatch with {batch_func_name}."
                         )
                         continue
-                    # 
                     args = request.get('args', [])
                     for i, args in enumerate(args):
                         if i < len(batched_args):
@@ -182,9 +210,21 @@ class NodeFront(node_pb2_grpc.NodeServicer):
 
 
 class Node:
+    """ sys argv:
+    
+    - sys.argv[0]: The parameters to init a RAG component
+    - sys.argv[1]: The address of the scheduler (host:port)
+    - sys.argv[2]: The Scheduler address
+    - sys.argv[3]: The batch size
+    - sys.argv[4]: The max delay
+    """
     def __init__(self):
         logging.info(f"[NODE]: Initializing node...")
         self.scheduler_address = f"{sys.argv[2]}:{utils.SCHEDULER_PORT}"
+        logging.info(f"[NODE]: batch size is: {sys.argv[3]}")
+        self.batch_size = int(sys.argv[3].strip())
+        logging.info(f"[NODE]: max delay is: {sys.argv[3]}")
+        self.max_delay = float(sys.argv[4].strip())
         self.server, self.node_frontend, self.server_address = launch_server()
         self.initialize_component()
         self.register_server()
@@ -233,7 +273,12 @@ class Node:
     def run(self):
         try:
             while True:
-                batched_requests = self.node_frontend.return_requests(batch_size=10, max_delay=0.01)  # TODO adjust
+                batched_requests = self.node_frontend.return_requests(
+                    batch_size=self.batch_size,
+                    max_delay=self.max_delay,
+                    disable_delay=False,
+                    enfore_batch_size=False,
+                )  # TODO adjust
                 if not batched_requests:
                     # Sleep for a short duration to avoid busy waiting
                     continue
@@ -315,10 +360,6 @@ class Node:
             for response_payload in unpacked_outputs:
                 stub.RecvResponse(scheduler_pb2.Request(payload=response_payload))
 
-        end = time.monotonic()
-        logging.info(
-            f"[NODE {self.server_address} ({self.rag_component})]: Responded in {(end - start):.4f} seconds."
-        )
 
     def process(self, request):
         start = time.monotonic()
@@ -374,7 +415,7 @@ class Node:
 
         end = time.monotonic()
         logging.info(
-            f"[NODE {self.server_address} ({self.rag_component})]: Responded in {(end - start):.4f} seconds."
+            f"[NODE {self.server_address} ({self.rag_component})]: Process finished in {(end - start):.4f} seconds."
         )
 
 
