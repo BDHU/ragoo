@@ -334,22 +334,17 @@ class Node:
         #     response = response[0].outputs[0].text
         
         def unpack_batch(batched_outputs):
-            unpacked_response = []
             if not isinstance(batched_outputs, list):
                 raise ValueError(
                     f"Expected a list for batched outputs, got {type(batched_outputs)}"
                 )
-            for i, output in enumerate(batched_outputs):
-                unpacked_response.append(
-                    json.dumps(
-                        {
-                            "request_id": batched_requests.batched_ids[i],  # Map back to the original request ID
-                            "node_id": self.node_id,  # Include node_id for tracking
-                            "output": output,
-                            "address": self.server_address,
-                        }
-                    )
-                )
+            unpacked_response = [json.dumps({
+                                                "request_id": batched_requests.batched_ids[i],  # Map back to the original request ID
+                                                "node_id": self.node_id,  # Include node_id for tracking
+                                                "output": output,
+                                                "address": self.server_address,
+                                            }) for i, output in enumerate(batched_outputs)]
+            
             logging.info(
                 f"[NODE {self.server_address} ({self.rag_component})]: Finished Unpacking {len(unpacked_response)} responses from the batch."
             )
@@ -388,10 +383,15 @@ class Node:
         ):
             kwargs["query_texts"] = args.pop(0)
 
-        if inspect.ismethod(func):
-            response = func(*args, **kwargs)
-        else:
-            response = func(self.rag_component, *args, **kwargs)
+        try:
+            if inspect.ismethod(func):
+                response = func(*args, **kwargs)
+            else:
+                response = func(self.rag_component, *args, **kwargs)
+        except Exception as e:
+            logging.exception(
+                f"[NODE {self.server_address} ({self.rag_component})]: Failed to process request: {e}"
+            )
 
         if isinstance(response, CallNode):
             response = response.get()

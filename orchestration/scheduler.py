@@ -9,11 +9,17 @@ from queue import Queue
 from concurrent import futures
 from protos import scheduler_pb2_grpc, node_pb2_grpc, node_pb2
 from collections import defaultdict
+from dataclasses import dataclass
+from typing import Any
 
 import logging
 import os
 
+RESPONSE_METADATA_INDEX = 1
+
 workspace_dir = os.environ["WORKSPACE_DIR"]
+sys.path.append(os.environ['WORKSPACE_DIR'])
+
 SCHEDULER_LOG_FILENAME = f"{workspace_dir}/log/scheduler.log"
 os.makedirs(os.path.dirname(f"{workspace_dir}/log/"), exist_ok=True)
 if os.path.exists(SCHEDULER_LOG_FILENAME):
@@ -25,6 +31,31 @@ logging.basicConfig(
 )
 
 from orchestration.worker_queue import Worker, WorkerPool, WorkerConfig, WorkerPoolConfig
+
+from ragoo.utils import ResponseMetadata
+
+
+def get_response_metadata(response: Any):
+    """This is called by the _handle_completed_request by the Scheduler to get each request's metadata
+    """
+    if len(response) == 2:
+        meta = response[RESPONSE_METADATA_INDEX]
+        return ResponseMetadata(prompt_tokens=meta["prompt_tokens"], completion_tokens=meta["completion_tokens"])
+    return ResponseMetadata(
+        prompt_tokens=0,
+        completion_tokens=0,
+    )
+
+@dataclass
+class SchedulerStatus:
+    """
+    Status of the scheduler.
+    """
+    total_prompt_tokens: int = 0
+    total_completion_tokens: int = 0
+    
+    def __post_init__(self):
+        self.total_tokens = self.total_prompt_tokens + self.total_completion_tokens
 
 class SchedulerFront(scheduler_pb2_grpc.SchedulerServicer):
     def __init__(self):
@@ -38,6 +69,10 @@ class SchedulerFront(scheduler_pb2_grpc.SchedulerServicer):
         self.partitions = defaultdict(list)
         self.id_to_time = {}
         self.num_requests = 0
+        self.system_status = SchedulerStatus(
+            total_completion_tokens=0,
+            total_prompt_tokens=0,
+        )
 
     def RegisterServer(self, request, context):
         node_info = json.loads(request.payload)
@@ -60,6 +95,10 @@ class SchedulerFront(scheduler_pb2_grpc.SchedulerServicer):
 
     def GetRequestMetrics(self, request, context):
         return node_pb2.Response(payload=json.dumps(self.id_to_time))
+    
+    def GetSchedulerStatus(self, request, context):
+        payload = self.system_status
+        return node_pb2.Response(payload=json.dumps(payload.__dict__))
 
     def RecvResponse(self, request, context):
         response = json.loads(request.payload)
@@ -92,6 +131,10 @@ class SchedulerFront(scheduler_pb2_grpc.SchedulerServicer):
         while not self.request_queue.empty():
             requests.append(self.request_queue.get())
         return requests
+    
+    def update_scheduler_status(self, status: SchedulerStatus):
+        logging.info(f"[SCH]: Updating scheduler status: {status}")
+        self.system_status = status
 
 
 class Scheduler:
@@ -124,6 +167,10 @@ class Scheduler:
             self.end_condition = (
                 None if len(sys.argv) <= 5 else lambda output: sys.argv[5] in output
             )
+        
+        self.total_prompt_tokens = 0
+        self.total_completion_tokens = 0
+        self.total_tokens = 0
 
     def worker_pool_init(
         self,
@@ -175,6 +222,17 @@ class Scheduler:
             self.scheduler_frontend.request_queue.put(request)
         else:
             end_time = time.monotonic()
+            response_meta = get_response_metadata(output)
+            self.total_prompt_tokens += response_meta.prompt_tokens
+            self.total_completion_tokens += response_meta.completion_tokens
+            self.total_tokens += response_meta.total_tokens
+            self.scheduler_frontend.update_scheduler_status(
+                SchedulerStatus(
+                    total_prompt_tokens=self.total_prompt_tokens,
+                    total_completion_tokens=self.total_completion_tokens,
+                )
+            )
+            
             self.scheduler_frontend.id_to_time[request_id]["end_time"] = end_time
             total_time = (
                 end_time - self.scheduler_frontend.id_to_time[request_id]["start_time"]

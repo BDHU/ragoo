@@ -1,10 +1,23 @@
-from typing import List, Any, Mapping
+from typing import List, Any, Mapping, Union
 from collections import OrderedDict
+from dataclasses import dataclass
 import functools, inspect
 from functools import wraps
 
 from ragoo.core.graph import Node, GenericNode
 from ragoo.core.ops import callModule
+
+
+@dataclass
+class ResponseMetadata:
+    """
+    Metadata for the final response.
+    """
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    
+    def __post_init__(self):
+        self.total_tokens = self.prompt_tokens + self.completion_tokens
 
 
 def make_input(*args):

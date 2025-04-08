@@ -17,7 +17,7 @@ WORKLOAD_TYPES = [
 
 DEFAULT_MAX_DELAY = {
     "CPU": 0.2,  # Default max delay for CPU workloads
-    "light": 0.2,  # Default max delay for light workloads
+    "light": 0.02,  # Default max delay for light workloads
     "GPU": 0.2,  # Default max delay for GPU workloads
 }
 

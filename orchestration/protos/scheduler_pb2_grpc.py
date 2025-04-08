@@ -59,6 +59,11 @@ class SchedulerStub(object):
                 request_serializer=scheduler__pb2.Request.SerializeToString,
                 response_deserializer=scheduler__pb2.Response.FromString,
                 _registered_method=True)
+        self.GetSchedulerStatus = channel.unary_unary(
+                '/scheduler.Scheduler/GetSchedulerStatus',
+                request_serializer=scheduler__pb2.Request.SerializeToString,
+                response_deserializer=scheduler__pb2.Response.FromString,
+                _registered_method=True)
 
 
 class SchedulerServicer(object):
@@ -94,6 +99,12 @@ class SchedulerServicer(object):
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def GetSchedulerStatus(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
 
 def add_SchedulerServicer_to_server(servicer, server):
     rpc_method_handlers = {
@@ -119,6 +130,11 @@ def add_SchedulerServicer_to_server(servicer, server):
             ),
             'GetRequestMetrics': grpc.unary_unary_rpc_method_handler(
                     servicer.GetRequestMetrics,
+                    request_deserializer=scheduler__pb2.Request.FromString,
+                    response_serializer=scheduler__pb2.Response.SerializeToString,
+            ),
+            'GetSchedulerStatus': grpc.unary_unary_rpc_method_handler(
+                    servicer.GetSchedulerStatus,
                     request_deserializer=scheduler__pb2.Request.FromString,
                     response_serializer=scheduler__pb2.Response.SerializeToString,
             ),
@@ -256,6 +272,33 @@ class Scheduler(object):
             request,
             target,
             '/scheduler.Scheduler/GetRequestMetrics',
+            scheduler__pb2.Request.SerializeToString,
+            scheduler__pb2.Response.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def GetSchedulerStatus(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/scheduler.Scheduler/GetSchedulerStatus',
             scheduler__pb2.Request.SerializeToString,
             scheduler__pb2.Response.FromString,
             options,

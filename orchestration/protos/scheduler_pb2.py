@@ -24,7 +24,7 @@ _sym_db = _symbol_database.Default()
 
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x0fscheduler.proto\x12\tscheduler\"\x1a\n\x07Request\x12\x0f\n\x07payload\x18\x01 \x01(\t\"\x1b\n\x08Response\x12\x0f\n\x07payload\x18\x01 \x01(\t2\xb2\x02\n\tScheduler\x12\x38\n\x0bRecvRequest\x12\x12.scheduler.Request\x1a\x13.scheduler.Response\"\x00\x12\x39\n\x0cRecvResponse\x12\x12.scheduler.Request\x1a\x13.scheduler.Response\"\x00\x12;\n\x0eRegisterServer\x12\x12.scheduler.Request\x1a\x13.scheduler.Response\"\x00\x12\x33\n\x06RunRAG\x12\x12.scheduler.Request\x1a\x13.scheduler.Response\"\x00\x12>\n\x11GetRequestMetrics\x12\x12.scheduler.Request\x1a\x13.scheduler.Response\"\x00\x62\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x0fscheduler.proto\x12\tscheduler\"\x1a\n\x07Request\x12\x0f\n\x07payload\x18\x01 \x01(\t\"\x1b\n\x08Response\x12\x0f\n\x07payload\x18\x01 \x01(\t2\xf3\x02\n\tScheduler\x12\x38\n\x0bRecvRequest\x12\x12.scheduler.Request\x1a\x13.scheduler.Response\"\x00\x12\x39\n\x0cRecvResponse\x12\x12.scheduler.Request\x1a\x13.scheduler.Response\"\x00\x12;\n\x0eRegisterServer\x12\x12.scheduler.Request\x1a\x13.scheduler.Response\"\x00\x12\x33\n\x06RunRAG\x12\x12.scheduler.Request\x1a\x13.scheduler.Response\"\x00\x12>\n\x11GetRequestMetrics\x12\x12.scheduler.Request\x1a\x13.scheduler.Response\"\x00\x12?\n\x12GetSchedulerStatus\x12\x12.scheduler.Request\x1a\x13.scheduler.Response\"\x00\x62\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
@@ -36,5 +36,5 @@ if not _descriptor._USE_C_DESCRIPTORS:
   _globals['_RESPONSE']._serialized_start=58
   _globals['_RESPONSE']._serialized_end=85
   _globals['_SCHEDULER']._serialized_start=88
-  _globals['_SCHEDULER']._serialized_end=394
+  _globals['_SCHEDULER']._serialized_end=459
 # @@protoc_insertion_point(module_scope)

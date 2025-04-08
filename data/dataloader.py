@@ -10,7 +10,15 @@ from concurrent.futures import ThreadPoolExecutor
 SUPPORTED_DATASETS = ['lmsys/lmsys-chat-1m', 'sentence-transformers/eli5']
 
 class DataLoader:
-    def __init__(self, dataset_name=None, split=None, trust_remote_code=True, default_batch=1, seed=42, **kwargs: Mapping[str, Any]):
+    def __init__(
+        self,
+        dataset_name=None,
+        split=None,
+        trust_remote_code=True,
+        default_batch=1,
+        seed=42,
+        **kwargs: Mapping[str, Any]
+    ):
         if dataset_name not in SUPPORTED_DATASETS:
             raise ValueError(f"Dataset {dataset_name} not supported currently. Supported datasets are: {SUPPORTED_DATASETS}")
         random.seed(seed)

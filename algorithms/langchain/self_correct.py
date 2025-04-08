@@ -28,6 +28,7 @@ from ragoo.rag.langchain.llms.chat_models import LangchainChatOpenAI
 from ragoo import Augmenter
 from ragoo.rag.langchain.tools.ddg_search.tool import LangchainDuckDuckGoSearchResults
 from ragoo.utils import batch_to_dict, dict_to_batch
+from ragoo.utils import ResponseMetadata
 
 
 def convert_docs_to_wrapper(docs: List[List[Document]]) -> List[List[Mapping[str, Any]]]:
@@ -299,7 +300,7 @@ class GenChatOpenAI(LangchainChatOpenAI):
     ) -> Mapping[str, str]:
         queries = states
         results = self.llm.batch(queries, *args, **kwargs)
-        results = [r.content for r in results]
+        results = [(r.content, ResponseMetadata(prompt_tokens=r.usage_metadata.get('input_tokens'), completion_tokens=r.usage_metadata.get('output_tokens')).__dict__) for r in results]
         return results
 
     

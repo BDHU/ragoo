@@ -109,3 +109,8 @@ if __name__ == "__main__":
             break
     
     _, batch_time = _wait_for_batch_completion(stub, request_ids)
+    # get number of tokens
+    metadata = stub.GetSchedulerStatus(scheduler_pb2.Request(payload=""))
+    metadata = json.loads(metadata.payload)
+    print(metadata)
+    print(f"Tokens/s: {metadata['total_completion_tokens'] / batch_time:.2f}")

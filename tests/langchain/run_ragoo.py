@@ -69,19 +69,19 @@ def run():
     llm = GraderChatOpenAI(model="meta-llama/Llama-3.2-3B-Instruct",
                     openai_api_key="EMPTY",
                     openai_api_base=inference_server_url,
-                    temperature=0.6)
+                    temperature=0)
 
     inference_server_url = "http://localhost:8000/v1"
     transform_llm = TransformChatOpenAI(model="meta-llama/Llama-3.2-3B-Instruct",
                     openai_api_key="EMPTY",
                     openai_api_base=inference_server_url,
-                    temperature=0.6)
+                    temperature=0)
 
     inference_server_url = "http://localhost:8000/v1"
     gen_llm = GenChatOpenAI(model="meta-llama/Llama-3.2-3B-Instruct",
                     openai_api_key="EMPTY",
                     openai_api_base=inference_server_url,
-                    temperature=0.6)
+                    temperature=0)
     
     grader_outputs = llm.batch(states=grader_prompts)
     queries_to_improve = augmenter.extract_grader_output(grader_outputs)
