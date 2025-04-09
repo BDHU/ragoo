@@ -84,6 +84,7 @@ class IRCoT:
         self.retriever = IRCoTRetriever(k, path=path)
         self.augmenter = IRCoTAugmenter()
         self.generator = VLLM(model="meta-llama/Llama-3.2-1B-Instruct")
+        self.request_id = 0
 
     def add_docs(self, documents):
         self.retriever.add(
@@ -93,26 +94,34 @@ class IRCoT:
     def __call__(
         self,
         query: str,
-        request_id: int,
-        steps: int = 10,
+        request_id: int = None,
+        steps: int = 8,
+        verbose: bool = False,
     ):
-        print(f"Query: {query}")
+        request_id = self.request_id
+        self.request_id += 1
+
+        if verbose:
+            print(f"Query: {query}")
         current_thought = query
 
         for step in range(steps):
-            print(f"Step {step + 1}/{steps}")
+            if verbose:
+                print(f"Step {step + 1}/{steps}")
             
             relevant_docs = self.retriever.query(query_texts=current_thought)
             prompt = self.augmenter.generate_prompt(
                 [{"args": [relevant_docs.get()[0], query, request_id]}]
             )
-            print(f"Prompt: {prompt}")
+            if verbose:
+                print(f"Prompt: {prompt}")
 
             response = self.generator.generate(prompt)
             current_thought = self.augmenter.add_thought(
                 [{"args": [response.get()[0], request_id]}]
             ).get()[0]
-            print(f"Response: {current_thought}")
+            if verbose:
+                print(f"Response: {current_thought}")
 
             # If the answer is found, break the loop
             if isinstance(current_thought, str) and "answer is:" in current_thought:
