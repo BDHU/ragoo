@@ -53,6 +53,8 @@ class SchedulerStatus:
     """
     total_prompt_tokens: int = 0
     total_completion_tokens: int = 0
+    seconds_per_token: float = 0.0
+    tokens_per_second: float = 0.0
     
     def __post_init__(self):
         self.total_tokens = self.total_prompt_tokens + self.total_completion_tokens
@@ -171,6 +173,34 @@ class Scheduler:
         self.total_prompt_tokens = 0
         self.total_completion_tokens = 0
         self.total_tokens = 0
+        self.num_finished_req = 0
+        
+        self.window_prev_time = 0
+        self.window_size = 20    # calculate tokens/second and seconds/token every 20 iterations
+        self.window_total_completion_tokens = 0
+        self.window_initialized = False
+        self.tokens_per_second = 0
+        self.seconds_per_token = 0
+
+    def update_tokens_stats(self, req_start_time, req_finish_time):
+        if not self.window_initialized:
+            self.window_prev_time = req_start_time
+            self.window_initialized = True
+            
+        elapsed_time = req_finish_time - self.window_prev_time
+        tokens_per_second = self.window_total_completion_tokens / elapsed_time
+        seconds_per_token = elapsed_time / self.window_total_completion_tokens
+        # if self.num_finished_req % self.window_size == 0:
+        #     self.window_prev_time = req_finish_time
+        #     self.window_total_completion_tokens = 0
+        logging.info(
+            f"[SCH]: Window tokens_per_second: {tokens_per_second:.2f}, seconds_per_token: {seconds_per_token:.2f}"
+            f"elapsed_time: {elapsed_time:.2f}, window_total_completion_tokens: {self.window_total_completion_tokens}"
+        )
+
+        return tokens_per_second, seconds_per_token
+
+
 
     def worker_pool_init(
         self,
@@ -226,10 +256,18 @@ class Scheduler:
             self.total_prompt_tokens += response_meta.prompt_tokens
             self.total_completion_tokens += response_meta.completion_tokens
             self.total_tokens += response_meta.total_tokens
+            self.num_finished_req += 1
+            self.window_total_completion_tokens += response_meta.completion_tokens
+            self.tokens_per_sec, self.seconds_per_tok = self.update_tokens_stats(
+                req_start_time=self.scheduler_frontend.id_to_time[request_id]["start_time"],
+                req_finish_time=end_time,
+            )
             self.scheduler_frontend.update_scheduler_status(
                 SchedulerStatus(
                     total_prompt_tokens=self.total_prompt_tokens,
                     total_completion_tokens=self.total_completion_tokens,
+                    seconds_per_token=self.seconds_per_tok,
+                    tokens_per_second=self.tokens_per_sec,
                 )
             )
             

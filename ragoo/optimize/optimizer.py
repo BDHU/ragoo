@@ -49,12 +49,14 @@ class NodeConfig:
     batch_size: int # Optimal batch size
     max_delay: float # Maximum delay for the queued requests
     resources: int # Resources allocated to the node, default to 1
+    vllm_port: int = None # Port for VLLM, default to None
     
 
 def assign_ip_to_node(
     rag_configs: List[Mapping[str, Any]],
     ip_address_pool: List[str],
     total_nodes: int,   # total_nodes represents the number of VIRTUAL nodes, not physical nodes
+    vllm_ports: Mapping[str, int] = None,
 ) -> List[NodeConfig]:
     # Mapping from IP address to workload types
     # Once an IP is taken up by A GPU workload, only CPU or light workloads can be assigned to it
@@ -86,6 +88,8 @@ def assign_ip_to_node(
                 ip_workload_types = ip_to_workload_types[ip]
                 # 2. if the ip has CPU only workload
                 if rag_workload_type == "CPU" and "CPU" not in ip_workload_types:
+                    if rag_config['unallocated_resources'] <= 0:
+                        break
                     # Allow CPU to be assigned to an IP without CPU workload yet
                     ip_to_workload_types[ip].add(rag_workload_type)
                     rag_config['unallocated_resources'] -= 1
@@ -100,21 +104,35 @@ def assign_ip_to_node(
                     )
                     configured_num += 1
                 # 3. if the ip has GPU workload, only allow CPU or light workloads
-                elif rag_workload_type == "GPU" and "GPU" not in ip_workload_types:
+                elif rag_workload_type == "GPU":
+                    if rag_config['unallocated_resources'] <= 0:
+                        break
+
                     # Allow GPU to be assigned to an IP with CPU or light workload
+                    # TODO for now, just assign ports on FIFO basis
                     ip_to_workload_types[ip].add(rag_workload_type)
-                    rag_config['unallocated_resources'] -= 1
-                    node_configs.append(
-                        NodeConfig(
-                            node_index=rag_index,
-                            ip_address=ip,
-                            batch_size=single_rag_batch_size,
-                            max_delay=get_default_max_delay('GPU'), # TODO will adjust this
-                            resources=1, # Each node gets 1 resource unit
-                        )
-                    )
-                    configured_num += 1
+                    available_vllm_ports = vllm_ports.get(ip, [])
+                    while len(available_vllm_ports) > 0 and rag_config['unallocated_resources'] > 0:
+                        # print(f"ip: {ip}, available_vllm_ports: {available_vllm_ports}")
+                        vllm_port = None
+                        if len(available_vllm_ports) > 0:
+                            vllm_port = available_vllm_ports.pop(0)
+                            rag_config['unallocated_resources'] -= 1
+                            node_configs.append(
+                                NodeConfig(
+                                    node_index=rag_index,
+                                    ip_address=ip,
+                                    batch_size=single_rag_batch_size,
+                                    max_delay=get_default_max_delay('GPU'), # TODO will adjust this
+                                    resources=1, # Each node gets 1 resource unit
+                                    vllm_port=vllm_port,
+                                )
+                            )
+                            configured_num += 1
+                    # break
                 elif rag_workload_type == "light":
+                    if rag_config['unallocated_resources'] <= 0:
+                        break
                     # Allow light workload to be assigned to any IP
                     ip = random.choice(ip_address_pool) # TODO: lightweight can be placed anywhere
                     ip_to_workload_types[ip].add(rag_workload_type)
@@ -129,7 +147,9 @@ def assign_ip_to_node(
                         )
                     )
                     configured_num += 1
-                break
+                    # break
+                if rag_config['unallocated_resources'] <= 0:
+                    break
         
     # assign leftovers if there are any resources left for this RAG component
     for rag_config in rag_configs:
@@ -189,6 +209,7 @@ class OptimizationConfig:
     maximum_resources: list # maximum resources available for each component
     total_batch_size: int # maximum batch size the total amount of requests in the RAG pipeline
     max_nodes: int # number of nodes/machines available for processing
+    num_gpus: int # number of GPUs available for processing
     workload_types: list[str] | str # workload types for each node, can be a single type or a list of types
     user_specified_batch_sizes: list[int] # user specified batch sizes for each node, if optimization is used this will be ignored
 
@@ -214,6 +235,7 @@ class ClusterConfig:
     """
     name: str
     ip_addresses: list[str] # List of IP addresses for the cluster nodes
+    vllm_ports_per_ip: Mapping[str, int] = None # Mapping from IP address to vLLM port
         
 def build_optimizer_dependency(
     graph: Node
@@ -273,6 +295,8 @@ def optimize(config: OptimizationConfig):
 
     # Number of nodes
     num_nodes = config.num_rag_components
+    
+    num_gpus = config.num_gpus
 
     # Base processing time per element for each node (seconds)
     # For file-dependent nodes

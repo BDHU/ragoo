@@ -89,28 +89,36 @@ def _wait_for_batch_completion(
 
 
 if __name__ == "__main__":
-    batch_size = 1   
+    batch_size = 256
     dataloader = SelfCorrectLoader(dataset_name="sentence-transformers/eli5", split="train[:70000]", seed=42, trust_remote_code=True, default_batch=batch_size)
-
+    dataloader.set_interval(1)
+    dataloader.set_batch_size(batch_size)
+    
     channel = grpc.insecure_channel(f"localhost:{utils.SCHEDULER_PORT}")
     stub = scheduler_pb2_grpc.SchedulerStub(channel)
     
     query_index = 0
     request_ids = []
-    for i, batch in enumerate(dataloader):
-        query = batch[0]
-        request_id = _send_query(stub, query, req_id=i)
-        request_ids.append(request_id)
-        send_time = time.monotonic()  # Record the time the request was sent
-        print(f"Sent query: {query} at time: {send_time}")
+    experiment_start_time = time.monotonic()
+    query_id = 0
+    for b_id, batch in enumerate(dataloader):
+        # query = batch[0]
+        for query in batch:
+            request_id = _send_query(stub, query, req_id=query_id)
+            query_id += 1
+            request_ids.append(request_id)
+            send_time = time.monotonic()  # Record the time the request was sent
+            print(f"Sent query: {query} at time: {send_time}")
         # _, batch_time = _wait_for_batch_completion(stub, request_ids)
         
-        if i >= 63:
+        if b_id >= 2:
             break
     
     _, batch_time = _wait_for_batch_completion(stub, request_ids)
+    print(f"Experiment took {time.monotonic() - experiment_start_time:.2f}s")
     # get number of tokens
     metadata = stub.GetSchedulerStatus(scheduler_pb2.Request(payload=""))
     metadata = json.loads(metadata.payload)
     print(metadata)
     print(f"Tokens/s: {metadata['total_completion_tokens'] / batch_time:.2f}")
+    print(f"Seconds/token: {batch_time / metadata['total_completion_tokens']:.2f}")

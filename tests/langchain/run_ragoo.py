@@ -68,19 +68,28 @@ def run():
     # llm = LangchainChatOpenAI(model="meta-llama/Llama-3.2-3B-Instruct",
     llm = GraderChatOpenAI(model="meta-llama/Llama-3.2-3B-Instruct",
                     openai_api_key="EMPTY",
-                    openai_api_base=inference_server_url,
+                    # openai_api_base=inference_server_url,
+                    openai_host="localhost",
+                    openai_port=8000,
+                    max_tokens=512,
                     temperature=0)
 
     inference_server_url = "http://localhost:8000/v1"
     transform_llm = TransformChatOpenAI(model="meta-llama/Llama-3.2-3B-Instruct",
                     openai_api_key="EMPTY",
-                    openai_api_base=inference_server_url,
+                    # openai_api_base=inference_server_url,
+                    openai_host="localhost",
+                    openai_port=8000,
+                    max_tokens=512,
                     temperature=0)
 
     inference_server_url = "http://localhost:8000/v1"
     gen_llm = GenChatOpenAI(model="meta-llama/Llama-3.2-3B-Instruct",
                     openai_api_key="EMPTY",
-                    openai_api_base=inference_server_url,
+                    # openai_api_base=inference_server_url,
+                    openai_host="localhost",
+                    openai_port=8000,
+                    max_tokens=512,
                     temperature=0)
     
     grader_outputs = llm.batch(states=grader_prompts)

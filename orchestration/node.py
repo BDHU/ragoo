@@ -20,10 +20,11 @@ if project_root not in sys.path:
 import logging
 
 output_dir = os.environ["WORKSPACE_DIR"]
-NODE_LOG_FILENAME = f"{output_dir}/log/node.log"
+node_id = os.environ["NODE_ID"]
+NODE_LOG_FILENAME = f"{output_dir}/log/node{node_id}.log"
 os.makedirs(os.path.dirname(f"{output_dir}/log/"), exist_ok=True)
-# if os.path.exists(NODE_LOG_FILENAME):
-#     os.remove(NODE_LOG_FILENAME)
+if os.path.exists(NODE_LOG_FILENAME):
+    os.remove(NODE_LOG_FILENAME)
 logging.basicConfig(
     filename=NODE_LOG_FILENAME,
     level=logging.INFO,
@@ -32,6 +33,7 @@ logging.basicConfig(
 
 from ragoo.rag.retrieve import ChromaRetriever
 from ragoo.core.graph import CallNode
+from ragoo.rag.langchain.llms.chat_models import LangchainChatOpenAI
 
 
 class BatchedRequests:
@@ -217,26 +219,52 @@ class Node:
     - sys.argv[2]: The Scheduler address
     - sys.argv[3]: The batch size
     - sys.argv[4]: The max delay
+    - sys.argv[5]: vllm port
     """
     def __init__(self):
         logging.info(f"[NODE]: Initializing node...")
         self.scheduler_address = f"{sys.argv[2]}:{utils.SCHEDULER_PORT}"
         logging.info(f"[NODE]: batch size is: {sys.argv[3]}")
         self.batch_size = int(sys.argv[3].strip())
-        logging.info(f"[NODE]: max delay is: {sys.argv[3]}")
+        logging.info(f"[NODE]: max delay is: {sys.argv[4]}")
         self.max_delay = float(sys.argv[4].strip())
+        logging.info(f"[NODE]: vllm port is: {sys.argv[5]}")
+        vllm_port = sys.argv[5]
+        self.vllm_port = int(vllm_port.strip())
+        
         self.server, self.node_frontend, self.server_address = launch_server()
         self.initialize_component()
         self.register_server()
 
     def initialize_component(self):
-        parameters = utils.load_node_config(sys.argv[1])
-        module = importlib.import_module(parameters["calling_class_import_module"])
-        RAGComponent = getattr(module, parameters["calling_class"])
+        try:
+            parameters = utils.load_node_config(sys.argv[1])
+        except:
+            logging.exception(
+                f"[NODE {self.server_address}]: Failed to load parameters from config file: {sys.argv[1]}"
+            )
+        try:
+            module = importlib.import_module(parameters["calling_class_import_module"])
+        except:
+            logging.exception(
+                f"[NODE {self.server_address}]: Failed to load module {parameters['calling_class_import_module']}"
+            )
+        try:
+            RAGComponent = getattr(module, parameters["calling_class"])
+        except:
+            logging.exception(
+                f"[NODE {self.server_address}]: Failed to load component {parameters['calling_class']}"
+            )
         logging.info(
             f"[NODE {self.server_address}]: Initializing component {RAGComponent}"
         )
         try:
+            logging.info(f"[NODE {self.server_address}]: original RAG component: {RAGComponent} has type: {type(RAGComponent)} with kwargs: {parameters['calling_class_init_params']}")
+            if issubclass(RAGComponent, LangchainChatOpenAI):
+                logging.info(f"[NODE {self.server_address}]: Change ports here to {self.vllm_port}")
+                logging.info(f"[NODE {self.server_address}]: kwargs: {parameters['calling_class_init_params']}")
+                parameters["calling_class_init_params"]['kwargs']['openai_port'] = self.vllm_port
+
             self.rag_component = RAGComponent(
                 *parameters["calling_class_init_params"].pop("args", ()),
                 **parameters["calling_class_init_params"].pop("kwargs", {}),
@@ -300,10 +328,6 @@ class Node:
         args = batched_requests.batched_args
         kwargs = batched_requests.batched_kwargs
         
-        logging.info(
-            f"[NODE {self.server_address} ({self.rag_component})]: Processing batched request for function '{func_name}' with {len(batched_requests.batched_ids)} requests."
-        )
-        
         if (
             isinstance(self.rag_component, ChromaRetriever)
             and func_name == "query"
@@ -320,10 +344,18 @@ class Node:
         ):
             kwargs["query_texts"] = args.pop(0)
 
+        logging.info(
+            f"[NODE {self.server_address} ({self.rag_component})]: Processing batched request for function '{func_name}' with {len(batched_requests.batched_ids)} requests."
+        )
         if inspect.ismethod(func):
             response = func(*args, **kwargs)
         else:
             response = func(self.rag_component, *args, **kwargs)
+        end = time.monotonic()
+        logging.info(
+            f"[NODE {self.server_address} ({self.rag_component})]: Finished processing batched request for function '{func_name}'."
+        )
+        end = time.monotonic()
 
         if isinstance(response, CallNode):
             response = response.get()
@@ -353,8 +385,12 @@ class Node:
         with grpc.insecure_channel(self.scheduler_address) as channel:
             stub = scheduler_pb2_grpc.SchedulerStub(channel)
             unpacked_outputs = unpack_batch(response)
-            for response_payload in unpacked_outputs:
+            for i, response_payload in enumerate(unpacked_outputs):
+                logging.info(f"[NODE {self.server_address} ({self.rag_component})]: Sending response for request ID: {i}")
                 stub.RecvResponse(scheduler_pb2.Request(payload=response_payload))
+        logging.info(
+            f"[NODE {self.server_address} ({self.rag_component})]: Finished sending all unpacked results."
+        )
 
 
     def process(self, request):
@@ -421,18 +457,26 @@ class Node:
 
 
 def launch_server() -> Tuple[grpc.Server, NodeFront, str]:
-    node_server = NodeFront()
-    server, server_port = start_server(node_server)
+    try:
+        node_server = NodeFront()
+        server, server_port = start_server(node_server)
+    except Exception as e:
+        logging.exception(f"[NODE]: Failed to start server: {e}")
+        exit()
     server_address = f"{utils.get_ip_address()}:{server_port}"
     logging.info(f"[NODE {server_address}]: Server started.")
     return server, node_server, server_address
 
 
 def start_server(node_server):
-    server = grpc.server(futures.ThreadPoolExecutor(max_workers=1))
-    node_pb2_grpc.add_NodeServicer_to_server(node_server, server)
-    port = server.add_insecure_port("[::]:0")
-    server.start()
+    try:
+        server = grpc.server(futures.ThreadPoolExecutor(max_workers=1))
+        node_pb2_grpc.add_NodeServicer_to_server(node_server, server)
+        port = server.add_insecure_port("[::]:0")
+        server.start()
+    except Exception as e:
+        logging.exception(f"[NODE]: Failed to start server: {e}")
+        exit()
     return server, port
 
 

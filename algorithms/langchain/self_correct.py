@@ -350,7 +350,7 @@ class MyDuckDuckSearchResults(LangchainDuckDuckGoSearchResults):
                     try:
                         return self.web_search_tool.invoke(better_query)
                     except Exception as e:
-                        print("Error in web search:", e)
+                        # print("Error in web search:", e)
                         return None
                 else:
                     return None

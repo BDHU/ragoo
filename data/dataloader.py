@@ -1,6 +1,7 @@
 import gzip
 import json
 import os
+import time
 from typing import Any, Mapping
 
 from datasets import load_dataset
@@ -17,6 +18,7 @@ class DataLoader:
         trust_remote_code=True,
         default_batch=1,
         seed=42,
+        interval=None, # interval for sampling
         **kwargs: Mapping[str, Any]
     ):
         if dataset_name not in SUPPORTED_DATASETS:
@@ -27,6 +29,13 @@ class DataLoader:
         self.default_batch = default_batch
         assert(default_batch > 0)
         self.index = 0
+        
+        self.interval = interval
+        self.prev_sample_time = time.monotonic()
+        
+    def set_interval(self, interval):
+        """Set the interval for sampling."""
+        self.interval = interval
 
     def get_random_batch(self, batch_size=1):
         """Get a random batch of data from the dataset."""
@@ -38,15 +47,30 @@ class DataLoader:
         """Set the default batch size for the DataLoader."""
         assert(new_batch_size > 0)
         self.default_batch = new_batch_size
+        
+    def busy_wait(self):
+        """Busy wait until the next sample is ready. This is useful for
+        benchmarking purposes."""
+        while True:
+            cur = time.monotonic()
+            elapsed_time = cur - self.prev_sample_time
+            if elapsed_time >= self.interval:
+                self.prev_sample_time = cur
+                break
+            # time.sleep(0.01)
     
     def __iter__(self):
         return self
     
     def __next__(self):
+        if self.index == 0:
+            self.prev_sample_time = time.monotonic()
         if self.index >= len(self.dataset):
             self.index = 0
             raise StopIteration
         else:
+            if self.interval is not None and self.interval > 0:
+                self.busy_wait()
             batch = self.dataset[self.index:self.index+self.default_batch]
             self.index += self.default_batch
             return self.post_process(batch)

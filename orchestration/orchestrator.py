@@ -65,7 +65,8 @@ def rag_config(
     rag_configurations = assign_ip_to_node(
         rag_configs=optimizer_result['node_details'],
         ip_address_pool=cluster_config.ip_addresses,
-        total_nodes=optimizer_result['total_resources_used']
+        total_nodes=optimizer_result['total_resources_used'],
+        vllm_ports=cluster_config.vllm_ports_per_ip,
     )
     return rag_configurations
     
@@ -88,7 +89,9 @@ def setup_config(
     total_batch_size = data.get("total_batch_size")
     dependency_graph = data.get("dependency_graph")
     max_nodes = data.get("max_nodes")
+    num_gpus = data.get("num_gpus")
     ip_address_pool = data.get("ip_address_pool")
+    vllm_ports_per_ip = data.get("vllm_ports_per_ip", None)
     rag_info = data["RAG"]
         
     # make OptimizationConfig
@@ -102,6 +105,7 @@ def setup_config(
         maximum_resources=[r.get("maximum_resource") for r in rag_info],
         total_batch_size=total_batch_size,
         max_nodes=max_nodes,
+        num_gpus=num_gpus,
         workload_types=[r.get("workload_type") for r in rag_info],
         user_specified_batch_sizes=[r.get('batch_size') if 'batch_size' in r else None for r in rag_info],
     )
@@ -110,6 +114,7 @@ def setup_config(
     cluster_config = ClusterConfig(
         name="",
         ip_addresses=ip_address_pool,
+        vllm_ports_per_ip=vllm_ports_per_ip,
     )
     
     rag_configurations = rag_config(
@@ -127,12 +132,14 @@ def setup_config(
     hosts = {}
     batch_sizes = {}
     max_delays = {}
+    vllm_ports = {}
     
     for rag_configuration in rag_configurations:
         node_index = rag_configuration.node_index
         node_ip = rag_configuration.ip_address
         node_batch_size = rag_configuration.batch_size
         node_max_delay = rag_configuration.max_delay
+        vllm_port = rag_configuration.vllm_port
         assert(rag_configuration.resources == 1), f"Node index {node_index}resources should be 1, found {rag_configuration.resources}. This is not supported by the orchestrator."
         def get_node_name(node_index):
             for r in rag_info:
@@ -162,7 +169,9 @@ def setup_config(
         
         if component not in max_delays: max_delays[component] = [node_max_delay]
         else: max_delays[component].append(node_max_delay)
-
+        
+        if component not in vllm_ports: vllm_ports[component] = [vllm_port]
+        else: vllm_ports[component].append(vllm_port)
     return (
         schd_addr,
         ssh_config,
@@ -172,6 +181,7 @@ def setup_config(
         hosts,
         batch_sizes,
         max_delays,
+        vllm_ports,
     )
 
 
@@ -243,8 +253,10 @@ def start_node_worker(host, script, data, *args, **kwargs):
     file_path = f"tmp/config{file_num}.dill"
     file_num += 1
     client.copy_file(create_dill_file(data), file_path)
+    
+    node_id = kwargs.get("node_id")
 
-    command = f"python3 {script} {file_path} {' '.join(arg if isinstance(arg, str) else str(arg) for arg in args)} {' '.join(loop_args)} &"
+    command = f"NODE_ID={node_id} python3 {script} {file_path} {' '.join(arg if isinstance(arg, str) else str(arg) for arg in args)} {' '.join(loop_args)} &"
 
     if server_script:
         command = server_script + " && " + command
@@ -281,6 +293,7 @@ def start_servers(
     loop,
     batch_sizes=None,
     max_delays=None,
+    vllm_ports=None,
     server_script=None,
 ):
     """
@@ -312,6 +325,7 @@ def start_servers(
     for component_name, host_ips in hosts.items():
         for h in host_ips:
             kill_processes("node.py", h, ssh_config=ssh_config)
+    
     for node in computation_graph:
         node_type = node["calling_class"]
         obj_id = node["calling_obj_id"]
@@ -328,6 +342,8 @@ def start_servers(
             assert(len(batch_size) == count), f"Mismatch in the number of batch sizes ({len(batch_size)}) and node count ({count}) for {node_type}. Please check your configuration."
             max_delay = max_delays[node_type]
             assert(len(max_delay) == count), f"Mismatch in the number of max delays ({len(max_delay)}) and node count ({count}) for {node_type}. Please check your configuration."
+            vllm_port = vllm_ports[node_type]
+            assert(len(vllm_port) == count), f"Mismatch in the number of vllm ports ({len(vllm_port)}) and node count ({count}) for {node_type}. Please check your configuration."
             
             for i in range(count):
                 start_node_worker(
@@ -338,8 +354,10 @@ def start_servers(
                     schd_addr,
                     batch_size[i],
                     max_delay[i],
+                    vllm_port[i] if isinstance(vllm_port[i], int) else -1,
                     ssh_config=ssh_config,
                     server_script=server_script,
+                    node_id=node_index,
                 )
                 node_index += 1
 
@@ -385,6 +403,7 @@ def run(computation_graph, config_path, server_script=None, do_optimization=True
         hosts,
         batch_sizes,
         max_delays,
+        vllm_ports,
     ) = setup_config(
         config_path,
         compute_calling_class_counts(computation_graph),
@@ -404,5 +423,6 @@ def run(computation_graph, config_path, server_script=None, do_optimization=True
         loop=loop,
         batch_sizes=batch_sizes,
         max_delays=max_delays,
+        vllm_ports=vllm_ports,
         server_script=server_script,
     )

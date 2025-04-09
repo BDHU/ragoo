@@ -1,4 +1,5 @@
 from typing import Any, Mapping
+from copy import deepcopy
 
 import ragoo
 from ragoo import Generator
@@ -15,9 +16,43 @@ class LangchainChatOpenAI(Generator):
             *args,
             **kwargs,
         )
+        
+        # make inference server url ,defaults to localhost
+        host = kwargs.get('openai_host')
+        port = kwargs.get('openai_port')
+        openai_api_base = f"http://{host}:{port}/v1"
+        
+        new_kwargs = deepcopy(kwargs)
+        # Remove these keys from new_kwargs so they don't interfere with ChatOpenAI initialization
+        new_kwargs.pop('openai_host', None)
+        new_kwargs.pop('openai_port', None)
+        new_kwargs['openai_api_base'] = openai_api_base
+        
         self.llm = ChatOpenAI(
            *args,
-           **kwargs,
+           **new_kwargs,
+        )
+        
+    def reset_port(self, port: int):
+        raise NotImplementedError("This method is not implemented.")
+        try:
+            from langchain_openai import ChatOpenAI
+        except ImportError:
+            raise ImportError(
+                "Please install langchain_community to use this module."
+            )
+        del self.llm
+        init_args = self.get_init_params().get('args')
+        init_kwargs = self.get_init_params().get('kwargs')
+        host = init_kwargs.get('host')
+        openai_api_base = f"http://{host}:{port}/v1"
+        new_kwargs = deepcopy(init_kwargs)
+        new_kwargs.pop('openai_port', None)
+        new_kwargs.pop('openai_host', None)
+        new_kwargs['openai_api_base'] = openai_api_base
+        self.llm = ChatOpenAI(
+           *init_args,
+           **new_kwargs,
         )
     
     @ragoo.make
