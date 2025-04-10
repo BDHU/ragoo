@@ -9,10 +9,12 @@ from collections import defaultdict
 from transformers import AutoTokenizer, AutoModel, AutoModelForSequenceClassification
 from transformers.utils import logging
 from semantic_text_splitter import TextSplitter
+from itertools import chain
 
 sys.path.append(os.environ["WORKSPACE_DIR"])
 
 import ragoo
+from ragoo import Retriever
 
 logger = logging.get_logger(__name__)
 
@@ -70,7 +72,7 @@ class FaissIndex:
         return self.index.search(query, k=hits)
 
 
-class DenseRetriever:
+class DenseRetriever(Retriever):
     def __init__(
         self, 
         encoder:str='BAAI/bge-large-en-v1.5', 
@@ -83,7 +85,23 @@ class DenseRetriever:
         cache_dir:Optional[str]=None, 
         query_instruct:str=None, 
         doc_instruct:str=None,
-        load_in_4bit:bool=False) -> None:
+        load_in_4bit:bool=False,
+        context=None,
+    ) -> None:
+        self.set_init_params(
+            encoder=encoder,
+            pooling_method=pooling_method,
+            dense_metric=dense_metric,
+            query_max_length=query_max_length,
+            key_max_length=key_max_length,
+            hits=hits,
+            dtype=dtype,
+            cache_dir=cache_dir,
+            query_instruct=query_instruct,
+            doc_instruct=doc_instruct,
+            load_in_4bit=load_in_4bit,
+            context=context,
+        )
         self.name = encoder
         self.query_instruct = query_instruct
         self.doc_instruct = doc_instruct
@@ -108,6 +126,26 @@ class DenseRetriever:
         self.ndim = self.encoder.config.hidden_size
         self._index = None
         self.docs = []
+        
+        # internal start
+        retrieval_chunk_size = 512
+        self.text_splitter = TextSplitter.from_tiktoken_model(
+            "gpt-3.5-turbo", retrieval_chunk_size)
+        self.retrieval_corpus = self.text_splitter.chunks(context)
+        self.add(self.retrieval_corpus)
+        
+    @ragoo.make
+    def format_retrieved_results(self, topk):
+        # get queries, scores_list, indices_list
+        queries = [t[0] for t in topk]
+        topk_scores_list = [t[1] for t in topk]
+        topk_indices_list = [t[2] for t in topk]
+        results = []
+        for topk_scores, topk_indices in zip(topk_scores_list, topk_indices_list):
+            topk_indices = list(chain(*[topk_index.tolist() for topk_index in topk_indices]))
+            topk_indices = sorted(set([x for x in topk_indices if x > -1]))
+            results.append([self.retrieval_corpus[i].strip() for i in topk_indices])
+        return [[q, k] for q, k in zip(queries, results)]   # return [queries, knowledge]
 
     @property
     def device(self):
@@ -229,4 +267,4 @@ class DenseRetriever:
             indices_list.append(indices)
         # scores, indices = self._index.search(embeddings, hits)
         # return scores, indices
-        return scores_list, indices_list
+        return (scores_list, indices_list)

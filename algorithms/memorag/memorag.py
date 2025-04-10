@@ -14,6 +14,8 @@ import os
 import json
 import tiktoken
 import copy
+from typing import Any, Mapping
+import numpy as np
 # from minference import MInference
 
 sys.path.append(os.environ["WORKSPACE_DIR"])
@@ -34,6 +36,71 @@ def merge_inputs(inputs1: BatchEncoding, inputs2: BatchEncoding) -> BatchEncodin
     })
     return merged_inputs
 
+
+class DenseRetrieverWrapper(DenseRetriever):
+    @torch.no_grad()
+    @ragoo.make
+    def search(
+        self,
+        queries,
+        hits:Optional[int]=None
+    ):
+        # comes into the form return [query, retrieval_queries]
+        queries = [query[0] for query in queries]
+        retrieved_results = [query[1] for query in queries]
+        
+        if hits is None:
+            hits = self.hits
+    
+        assert self._index is not None, "Make sure there is an indexed corpus!"
+
+        scores_list = []
+        indices_list = []
+        for q in queries:
+            embeddings = self.encode(q, field="query").cpu().numpy().astype(np.float32, order="C")
+            scores, indices = self._index.search(embeddings, hits)
+            scores_list.append(scores)
+            indices_list.append(indices)
+
+        return [[q, s, i] for q, s, i in zip(queries, scores_list, indices_list)]
+
+class MemoAugmenter(Augmenter):
+    
+    @ragoo.make
+    def prepare_generation_query(self, topk):
+        # return query, knowledge
+        query = [d[0] for d in topk]
+    
+    @ragoo.make
+    def prepare_retrieval_query(self, surrogate_queries):
+        # get return [query, text_span, surrogate_query]
+        query = [d[0] for d in surrogate_queries]
+        text_spans = [d[1] for d in surrogate_queries]
+        surrogate_queries = [d[2] for d in surrogate_queries]
+        
+        retrieval_queries = []
+        for text_span, surrogate_query in zip(text_spans, surrogate_queries):
+            retrieval_query = text_span.split("\n") + surrogate_query.split("\n")
+            retrieval_query = [q for q in retrieval_query if len(q.split()) > 3]
+            retrieval_queries.append(retrieval_query)
+        for i, retrieval_query in enumerate(retrieval_queries):
+            retrieval_queries[i].append(query[i])
+        return [[q, r] for q, r in zip(query, retrieval_queries)]
+    
+    @ragoo.make
+    def format_retrieved_results(self, topk):
+        # return queries, scores_list, indices_list
+        queries = [t[0] for t in topk]
+        topk_scores_list = [t[1] for t in topk]
+        topk_indices_list = [t[2] for t in topk]
+        results = []
+        for topk_scores, topk_indices in zip(topk_scores_list, topk_indices_list):
+            topk_indices = list(chain(*[topk_index.tolist() for topk_index in topk_indices]))
+            topk_indices = sorted(set([x for x in topk_indices if x > -1]))
+            results.append(["\n\n".join(self.retrieval_corpus[i].strip()) for i in topk_indices])
+        return [[q, k] for q, k in zip(queries, results)]
+
+
 class Model(Generator):
     def __init__(
         self, 
@@ -43,8 +110,19 @@ class Model(Generator):
         beacon_ratio: int=None,
         load_in_4bit: bool=False,
         enable_flash_attn: bool=True,
-        device: str=None,
+        device: int=None,
     ):
+        self.set_init_params(
+            model_name_or_path=model_name_or_path,
+            cache_dir=cache_dir,
+            access_token=access_token,
+            beacon_ratio=beacon_ratio,
+            load_in_4bit=load_in_4bit,
+            enable_flash_attn=enable_flash_attn,
+            device=device,
+        )
+        # make device
+        device = f"cuda:{device}" if device else None
         self.set_init_params(
             model_name_or_path=model_name_or_path,
             cache_dir=cache_dir,
@@ -216,7 +294,11 @@ class Model(Generator):
 
 
 class Memory(Model):
-    def __init__(self, *args, **kwargs):
+    def __init__(
+        self,
+        *args: Any,
+        **kwargs: Mapping[str, Any],
+    ):
         super().__init__(*args, **kwargs)
         self.memory = None
         if self.model_name_or_path.find("memorag") != -1:
@@ -228,6 +310,10 @@ class Memory(Model):
             self.prompts = zh_prompts
         else:
             self.prompts = en_prompts
+        
+        # internaly initialized
+        context = kwargs['context'] if 'context' in kwargs else None
+        self.memorize(context=context)
 
     def memorize(
         self, 
@@ -261,17 +347,26 @@ class Memory(Model):
         # return self.generate(self.prompts["qa"], query, max_new_tokens=max_new_tokens)[0]
         return self.generate(self.prompts["qa"], query, max_new_tokens=max_new_tokens)
 
+    @ragoo.make
     def recall(
         self,
-        query, max_new_tokens=128) -> str:
+        query,
+        max_new_tokens=128,
+    ) -> str:
         # return self.generate(self.prompts["span"], query, max_new_tokens=max_new_tokens)[0]
-        return self.generate(self.prompts["span"], query, max_new_tokens=max_new_tokens)
+        text_spans = self.generate(self.prompts["span"], query, max_new_tokens=max_new_tokens).get()
+        return [[q, t] for q, t in zip(query, text_spans)]
 
+    @ragoo.make
     def rewrite(
         self,
-        query, max_new_tokens=128) -> str:
-        # return self.generate(self.prompts["sur"], query, max_new_tokens=max_new_tokens)[0]
-        return self.generate(self.prompts["sur"], query, max_new_tokens=max_new_tokens)
+        query,
+        max_new_tokens=128,
+    ) -> str:
+        query = [d[0] for d in query]
+        text_spans = [d[1] for d in query]
+        surrogate_queries = self.generate(self.prompts["sur"], query, max_new_tokens=max_new_tokens).get()
+        return [[q, t, s] for q, t, s in zip(query, text_spans, surrogate_queries)]
 
     def summarize(
         self, max_new_tokens:int=512) -> str:
@@ -292,7 +387,8 @@ class Memory(Model):
         temperature: float = None,
         top_p: float = None,
         do_sample: bool = False,
-        with_cache: bool = True
+        # with_cache: bool = True
+        with_cache: bool = False
     ) -> List[str]:
         if not self.memory:
             raise ValueError("Memory is not initialized. Please ensure that memory has been formed before using generate.")
@@ -308,9 +404,8 @@ class Memory(Model):
         }
 
         if self.memo_type == "longllm" and with_cache:
-            # generation_kwargs["past_key_values"] = copy.deepcopy(self.memory)
+            generation_kwargs["past_key_values"] = copy.deepcopy(self.memory)
             past_kv = copy.deepcopy(self.memory)
-            original_kv_batch_size = past_kv[0][0].size(0)
             batch_size = len(query)
             past_kv.batch_repeat_interleave(batch_size)
             generation_kwargs["past_key_values"] = past_kv
@@ -381,6 +476,8 @@ class MemoRAG:
         mem_model_name_or_path: str, 
         ret_model_name_or_path: str,
         gen_model_name_or_path: str=None,
+        mem_model_gpu_id: int=None,
+        gen_model_gpu_id: int=None,
         customized_gen_model=None,
         ret_hit:int=3,
         retrieval_chunk_size:int=512,
@@ -388,13 +485,17 @@ class MemoRAG:
         access_token:Optional[str]=None,
         beacon_ratio:int=4,
         load_in_4bit:bool=False,
-        enable_flash_attn: bool=True):
+        enable_flash_attn: bool=True,
+        context=None,
+    ):
 
         if mem_model_name_or_path.lower().find("chinese") != -1:
             self.prompts = zh_prompts
             retrieval_chunk_size = 2048
         else:
             self.prompts = en_prompts
+            
+        self.augmenter = MemoAugmenter()
 
         self.mem_model = Memory(
             mem_model_name_or_path,
@@ -402,7 +503,7 @@ class MemoRAG:
             beacon_ratio=beacon_ratio,
             load_in_4bit=load_in_4bit,
             enable_flash_attn=enable_flash_attn,
-            device="cuda:0")
+            device=mem_model_gpu_id)
 
         if gen_model_name_or_path:
             self.gen_model = Model(
@@ -411,109 +512,70 @@ class MemoRAG:
                 access_token=access_token,
                 load_in_4bit=load_in_4bit,
                 enable_flash_attn=enable_flash_attn,
-                device="cuda:1")      
+                device=gen_model_gpu_id)      
         elif customized_gen_model:  # for API-based models
             self.gen_model = customized_gen_model
         else:
             self.gen_model = self.mem_model    
 
-        self.retriever = DenseRetriever(
-            ret_model_name_or_path, hits=ret_hit, cache_dir=cache_dir, load_in_4bit=load_in_4bit)
-
-        self.text_splitter = TextSplitter.from_tiktoken_model(
-            "gpt-3.5-turbo", retrieval_chunk_size)
-
-    def memorize(
-        self,
-        context: str,
-        save_dir: str = None,
-        print_stats: bool = False
-    ):
-        self.retriever.cleanup()
-
-        self.mem_model.memorize(context)
-        self.retrieval_corpus = self.text_splitter.chunks(context)
-        self.retriever.add(self.retrieval_corpus)
-
-    def _print_stats(self, save_dir: str, context: str=None):
-        memory_path = os.path.join(save_dir, "memory.bin")
-        memory_size_gb = os.path.getsize(memory_path) / (1024 ** 3)
-        print(f"Memory file size: {memory_size_gb:.2f} GB")
-
-        encoding = tiktoken.get_encoding("cl100k_base")
-        if context:
-            encoded_context = encoding.encode(context)
-            print(f"Encoded context length: {len(encoded_context)} tokens")
-        print(f"Number of chunks in retrieval corpus: {len(self.retrieval_corpus)}")
+        self.retriever = DenseRetrieverWrapper(
+            ret_model_name_or_path, hits=ret_hit, cache_dir=cache_dir, load_in_4bit=load_in_4bit, context=context
+        )
+        
             
     def __call__(
         self, 
         query: Union[str, List[str]] = None, 
-        context: str = None, 
         task_type: str = "memorag", 
-        prompt_template: str = None,
         max_new_tokens: int = 256,
-        reset_each_call: bool = False,
+        # reset_each_call: bool = False,
         use_memory_answer: bool = False
     ):
         assert self.gen_model is not None
         
-        if reset_each_call:
-            self.mem_model.reset()
-            self.retriever.cleanup()
+        # if reset_each_call:
+        #     self.mem_model.reset()
+        #     self.retriever.cleanup()
 
-        if not self.mem_model.memory:
-            if not context:
-                raise ValueError("Please provide your input context...")
-            self.memorize(context)
+        # if not self.mem_model.memory:
+        #     if not context:
+        #         raise ValueError("Please provide your input context...")
+        #     self.memorize(context)
 
         if task_type == 'memorag':
-            return self._handle_rag(query, prompt_template, max_new_tokens, use_memory_answer)
+            return self._handle_rag(query, max_new_tokens, use_memory_answer)
         else:
             raise NotImplementedError(f"Task type '{task_type}' is not supported.")
         
-    def _handle_rag(self, query: Union[str, List[str]], prompt_template: str, max_new_tokens: int, use_memory_answer: bool):
-        text_spans = self.mem_model.recall(query)
+    def _handle_rag(self, query: Union[str, List[str]], max_new_tokens: int, use_memory_answer: bool):
+        text_spans = self.mem_model.recall(query)   # return [query, text_span]
 
-        surrogate_queries = self.mem_model.rewrite(query)
-
-        retrieval_query, potential_answer = self._prepare_retrieval_query(query, text_spans, surrogate_queries, use_memory_answer).get()
-
-        retrieval_results = self._retrieve(retrieval_query)
-
-        if potential_answer:
-            # retrieval_results.append(f"The answer might be {potential_answer}.")
-            for i, retrieval_result in enumerate(retrieval_results):
-                retrieval_results[i].append(f"The answer might be {potential_answer[i]}.")
-
-        # knowledge = "\n\n".join(retrieval_results)
-        for i, retrieval_result in enumerate(retrieval_results):
-            retrieval_results[i] = "\n\n".join(retrieval_result)
-        knowledge = retrieval_results
+        surrogate_queries = self.mem_model.rewrite(text_spans)  # return [query, text_span, surrogate_query]
         
-        result = self._generate_response("qa_gen", query, knowledge, prompt_template, max_new_tokens)
+        retrieval_query = self.augmenter.prepare_retrieval_query(surrogate_queries) # return [query, retrieval_queries]
+        
+        topk = self.retriever.search(queries=retrieval_query) # return queries, scores_list, indices_list
+        
+        knowledge = self.retriever.format_retrieved_results(topk).get() # return [query, knowledge]
+        
+        result = self._generate_response("qa_gen", knowledge, max_new_tokens)
         return result
 
     @ragoo.make
-    def _prepare_retrieval_query(self, query, text_spans, surrogate_queries, use_memory_answer):
+    def _prepare_retrieval_query(self, query, text_spans, surrogate_queries):
         retrieval_queries = []
         for text_span, surrogate_query in zip(text_spans, surrogate_queries):
             retrieval_query = text_span.split("\n") + surrogate_query.split("\n")
             retrieval_query = [q for q in retrieval_query if len(q.split()) > 3]
             retrieval_queries.append(retrieval_query)
-        # retrieval_query = text_spans.split("\n") + surrogate_queries.split("\n")
-        # retrieval_query = [q for q in retrieval_query if len(q.split()) > 3]
-        # potential_answer = None
         potential_answers = None
-        if use_memory_answer:
-            potential_answers = self.mem_model.answer(query)
-            # retrieval_query.append(potential_answer)
-            for i, retrieval_query in enumerate(retrieval_queries):
-                retrieval_queries[i].append(potential_answers[i])
+        # if use_memory_answer:
+        #     print("Using memory answer...")
+        #     potential_answers = self.mem_model.answer(query)
+        #     for i, retrieval_query in enumerate(retrieval_queries):
+        #         retrieval_queries[i].append(potential_answers[i])
         for i, retrieval_query in enumerate(retrieval_queries):
             retrieval_queries[i].append(query[i])
-        # retrieval_query.append(query)
-        # return retrieval_query, potential_answer
         return retrieval_queries, potential_answers
 
     def _retrieve(self, retrieval_query):
@@ -526,33 +588,18 @@ class MemoRAG:
         # return [self.retrieval_corpus[i].strip() for i in topk_indices]
         return results
 
-    def _generate_response(self, task_key: str, query: str, knowledge: str, prompt_template: str, max_new_tokens: int):
-        if prompt_template:
-            prompts = []
-            for q, k in zip(query, knowledge):
-                prompt = prompt_template.format(input=q, context=k) if q else prompt_template.format(context=k)
-                prompts.append(prompt)
-            # prompt = prompt_template.format(input=query, context=knowledge) if query else prompt_template.format(context=knowledge)
-        else:
-            prompts = []
-            for q, k in zip(query, knowledge):
-                prompt = self.prompts[task_key].format(input=q, context=k) if q else self.prompts[task_key].format(context=k)
-                prompts.append(prompt)
-            # prompt = self.prompts[task_key].format(input=query, context=knowledge) if query else self.prompts[task_key].format(context=knowledge)
-
-        if self.gen_model.__class__.__name__ == "Memory" and self.mem_model.memo_type == "beacon":
-            # `beacon` always has memory
-            # self.gen_model._enable_beacon = False
-            # output = self.gen_model.generate(prompt, max_new_tokens=max_new_tokens)[0]
-            output = self.gen_model.generate(prompts, max_new_tokens=max_new_tokens)
-            # self.gen_model._enable_beacon = True
-        elif self.gen_model.__class__.__name__ == "Memory" and self.mem_model.memo_type == "longllm": 
+    def _generate_response(self, task_key: str, knowledge: str, max_new_tokens: int):
+        # get return [query, knowledge]
+        query = [d[0] for d in knowledge]
+        knowledge = [d[1] for d in knowledge]
+        prompts = []
+        for q, k in zip(query, knowledge):
+            prompt = self.prompts[task_key].format(input=q, context=k) if q else self.prompts[task_key].format(context=k)
+            prompts.append(prompt)
+        
             # `longllm` stores/restores memory by past_key_values, user can control it by `with_cache`
-            # output = self.gen_model.generate(prompt, max_new_tokens=max_new_tokens, with_cache=False)[0]
-            output = self.gen_model.generate(prompts, max_new_tokens=max_new_tokens, with_cache=False)
-        elif self.gen_model.__class__.__name__ == "Model":
-            # `Model.generate` does NOT have  parameter `with_cache`
-            # output = self.gen_model.generate(prompt, max_new_tokens=max_new_tokens)[0]
-            output = self.gen_model.generate(prompts, max_new_tokens=max_new_tokens)
+        # output = self.gen_model.generate(prompts, max_new_tokens=max_new_tokens, with_cache=False)
+        output = self.gen_model.generate(prompts, max_new_tokens=max_new_tokens)
+
         torch.cuda.empty_cache() 
         return output
