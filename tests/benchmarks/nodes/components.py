@@ -58,7 +58,7 @@ class LLaMaCPP(Generator):
         return os.path.abspath(sys.modules[self.__module__].__file__)
 
     @ragoo.make
-    def generate(self, query):
+    def generate_response(self, query):
         def generate_payload(query):
             return {
                 "model": "llama3.1:8b",

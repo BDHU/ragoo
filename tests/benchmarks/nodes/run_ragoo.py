@@ -29,13 +29,9 @@ retriever2.add(ids=ids, documents=docs)
 
 @ragoo.make
 def query_helper(self, query_texts):
-    return (
-        self.query(query_texts=query_texts, n_results=5)
-        .get()["documents"][0][0]
-        .replace('"', "")
-        .replace("'", "")
-    )
-
+    documents = self.query(query_texts=query_texts, n_results=5).get()["documents"][0]
+    documents = [doc.replace('"', "").replace("'", "") for doc in documents]
+    return documents
 
 def gen_graph():
     augmenter = AugmenterRAGOO()
@@ -49,7 +45,7 @@ def gen_graph():
 
     retrieved_results = retriever1.query_helper(query)
     augmented_text = augmenter.generate_prompt(retrieved_results)
-    thought = llama_cpp.generate(augmented_text)
+    thought = llama_cpp.generate_response(augmented_text)
     retrieved_results2 = retriever2.query_helper(thought)
     return vllm.generate(retrieved_results2)
 
