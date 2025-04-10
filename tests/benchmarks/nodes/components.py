@@ -6,29 +6,7 @@ sys.path.append(os.environ["WORKSPACE_DIR"])
 
 
 import ragoo
-from ragoo import Augmenter, Generator
-
-
-class AugmenterRAGOO(Augmenter):
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.init_params = {
-            "args": args,
-            "kwargs": kwargs,
-        }
-
-    def get_init_params(self):
-        return self.init_params
-
-    def get_class_path(self):
-        return os.path.abspath(sys.modules[self.__module__].__file__)
-
-    @ragoo.make
-    def generate_prompt(self, passages):
-        prompt = "What is your opinion on the following passages: {}".format(
-            "\n\n".join(passages)
-        )
-        return prompt
+from ragoo import Generator
 
 
 class LLaMaCPP(Generator):
