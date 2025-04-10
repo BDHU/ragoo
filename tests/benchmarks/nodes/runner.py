@@ -11,7 +11,7 @@ from data.dataloader import DataLoader
 from orchestration.protos import scheduler_pb2_grpc, scheduler_pb2
 from orchestration import utils
 
-batch_sizes = [1, 8, 32, 128, 512]
+batch_sizes = [1, 8, 32, 128]
 
 
 class Loader(DataLoader):
