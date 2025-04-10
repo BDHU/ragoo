@@ -28,10 +28,10 @@ case $llm_engine in
         echo "Running Ollama benchmark..."
 
         port=11501
-
-        export CUDA_VISIBLE_DEVICES=0,1,2,3
         export OLLAMA_HOST=localhost:$port
-        LLAMA_FLASH_ATTENTION=1 LLAMA_NUM_PARALLEL=16 ollama serve
+        export OLLAMA_FLASH_ATTENTION=1
+        export OLLAMA_NUM_PARALLEL=16
+        CUDA_VISIBLE_DEVICES=0 ollama serve
 
         SERVER_PID=$!
         echo "Ollama server started with PID: $SERVER_PID"
@@ -57,7 +57,7 @@ case $llm_engine in
     llama_cpp)
         echo "Running Llama.cpp benchmark..."
 
-        # ./build/bin/llama-server \
+        # CUDA_VISIBLE_DEVICES=0 ./build/bin/llama-server \
         #     --model /home/luis/llama3.1-8b/Meta-Llama-3.1-8B-Instruct-Q4_K_M.gguf \
         #     -np 16 \
         #     --n-gpu-layers 100 \
