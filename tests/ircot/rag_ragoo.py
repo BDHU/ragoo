@@ -14,7 +14,6 @@ ircot.add_docs(
     documents=load_c4_articles(
         "/home/luis/c4/realnewslike",
         max_articles=1000,
-        processing=lambda s: s[:length] if len(s) > length else s,
     )
 )
 result = ircot.ragoo_call(
@@ -33,6 +32,6 @@ if __name__ == "__main__":
     server_script = f""". ~/miniconda3/etc/profile.d/conda.sh && conda activate ragoo && export WORKSPACE_DIR={os.environ['WORKSPACE_DIR']}"""
     orchestrator.run(
         rag_calling,
-        config_path=workspace_dir + "/tests/ircot/config.json",
+        config_path=workspace_dir + "/tests/ircot/data_collect_config.json",
         server_script=server_script,
     )

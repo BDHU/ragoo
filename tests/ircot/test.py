@@ -14,4 +14,4 @@ ircot.add_docs(
     ]
 )
 
-result = ircot("In what country was Lost Gravity manufactured?", request_id=0, steps=2)
+result = ircot("In what country was Lost Gravity manufactured?", steps=1, verbose=True)
