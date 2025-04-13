@@ -9,7 +9,7 @@ from algorithms.ircot.ircot import IRCoT
 from data.dataloader import load_c4_articles
 
 length = 1000
-ircot = IRCoT(k=6, path=os.path.join(workspace_dir, "tests", "ircot"))
+ircot = IRCoT(path=os.path.join(workspace_dir, "tests", "ircot"))
 ircot.add_docs(
     documents=load_c4_articles(
         "/home/luis/c4/realnewslike",

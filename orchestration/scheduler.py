@@ -20,6 +20,7 @@ DEFAULT_SLO_LATENCY = 2 # seconds
 
 workspace_dir = os.environ["WORKSPACE_DIR"]
 sys.path.append(os.environ["WORKSPACE_DIR"])
+from ragoo.utils import ResponseMetadata
 
 SCHEDULER_LOG_FILENAME = f"{workspace_dir}/log/scheduler.log"
 os.makedirs(os.path.dirname(f"{workspace_dir}/log/"), exist_ok=True)
@@ -31,15 +32,6 @@ logging.basicConfig(
     filemode="w",
 )
 
-from orchestration.worker_queue import (
-    Worker,
-    WorkerPool,
-    WorkerConfig,
-    WorkerPoolConfig,
-)
-
-from ragoo.utils import ResponseMetadata
-
 ENFORCE_SLO = False
 
 def get_response_metadata(response: Any):
@@ -49,10 +41,6 @@ def get_response_metadata(response: Any):
         return ResponseMetadata(prompt_tokens=meta["prompt_tokens"], completion_tokens=meta["completion_tokens"])
     else:
         raise ValueError(f"Expect the final returned value to contain output Metadata. Invalid response format: {response}")
-    return ResponseMetadata(
-        prompt_tokens=0,
-        completion_tokens=0,
-    )
 
 
 @dataclass
@@ -213,7 +201,7 @@ class Scheduler:
             self.id_to_count = defaultdict(lambda: 1)
             self.iterations = int(sys.argv[4])
             self.end_condition = (
-                None if len(sys.argv) <= 5 else lambda output: sys.argv[5] in output
+                None if len(sys.argv) <= 5 else lambda output: sys.argv[5] in str(output)
             )
         
         self._init_request_metadata()
@@ -266,20 +254,6 @@ class Scheduler:
 
         return tokens_per_second, seconds_per_token
 
-    def worker_pool_init(
-        self,
-        config: WorkerPoolConfig,
-    ):
-        """
-        Initialize the worker pool for the scheduler.
-        :param config: WorkerPoolConfig
-        :return: WorkerPool instance
-        """
-        self.worker_pool = WorkerPool(
-            config=config,
-        )
-        return self.worker_pool
-
     def _initialize_request(self, request):
         request_id = request["request_id"]
         if request_id not in self.id_to_pipeline_stage:
@@ -330,8 +304,9 @@ class Scheduler:
             self.total_prompt_tokens += response_meta.prompt_tokens
             self.total_completion_tokens += response_meta.completion_tokens
             self.total_tokens += response_meta.total_tokens
-            self.num_finished_req += 1
             self.window_total_completion_tokens += response_meta.completion_tokens
+
+            self.num_finished_req += 1
             self.tokens_per_sec, self.seconds_per_tok = self.update_tokens_stats(
                 req_start_time=self.scheduler_frontend.id_to_time[request_id][
                     "start_time"

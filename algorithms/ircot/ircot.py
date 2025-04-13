@@ -11,18 +11,22 @@ from ragoo import ChromaRetriever, Augmenter
 from ragoo.rag.langchain.llms.chat_models import LangchainChatOpenAI
 from ragoo.utils import ResponseMetadata
 from collections import defaultdict
-from vllm import RequestOutput
 
 
 class IRCoTRetriever(ChromaRetriever):
-    def __init__(self, k: int, *args: Any, **kwargs: dict[str, Any]):
+    def __init__(self, *args: Any, **kwargs: dict[str, Any]):
         super().__init__(*args, **kwargs)
-        self.k = k
+        self.k = 6
 
     @ragoo.make
     def query(
-        self, query_texts, *args: Any, **kwargs: Mapping[str, Any]
+        self, data, *args: Any, **kwargs: Mapping[str, Any]
     ) -> List[List[str]]:
+        if isinstance(data[0], list) and len(data[0]) == 2 and isinstance(data[0][0], str):
+            query_texts = [item[0] for item in data]
+        else:
+            query_texts = data[0]
+
         return (
             super()
             .query(
@@ -53,15 +57,13 @@ class IRCoTAugmenter(Augmenter):
     @ragoo.make
     def add_thought(
         self, responses, request_ids, *args: Any, **kwargs: Mapping[str, Any]
-    ) -> List[List[str]]:
+    ) -> List[str]:
         results = []
         for response, req_id in zip(responses, request_ids):
-            if isinstance(response, RequestOutput):
-                response = response.outputs[0].text
-            self.thoughts[req_id].append(response)
+            self.thoughts[req_id].append(response[0])
             results.append(response)
 
-        return [results]
+        return results
 
     @ragoo.make
     def generate_prompt(
@@ -83,7 +85,7 @@ class IRCoTAugmenter(Augmenter):
             prompt = f"{prompts.system_instruction}\n\nPassages: {passages}\n\nQuestion: {query}\n\nThoughts: {thoughts}"
             results.append(prompt)
 
-        return [results]
+        return results
 
 class GenChatOpenAI(LangchainChatOpenAI):
     def __init__(self, *args: Any, **kwargs: dict[str, Any]):
@@ -97,23 +99,13 @@ class GenChatOpenAI(LangchainChatOpenAI):
         **kwargs: Mapping[str, Any]
     ) -> Mapping[str, str]:
         queries = states
-        
         results = self.llm.batch(queries, *args, **kwargs)
         results = [(r.content, ResponseMetadata(prompt_tokens=r.usage_metadata.get('input_tokens'), completion_tokens=r.usage_metadata.get('output_tokens')).__dict__) for r in results]
         return results
-    
-    @ragoo.make
-    def batch(self, prompts, *args, **kwargs):
-        try:
-            results = self.llm.batch(prompts)
-        except Exception as e:
-            results = prompts
-        results = [r.content for r in results]
-        return [results]
-
+        
 class IRCoT:
-    def __init__(self, k: int = 6, path: str = "./chroma_db"):
-        self.retriever = IRCoTRetriever(k, path=path)
+    def __init__(self, path: str = "./chroma_db"):
+        self.retriever = IRCoTRetriever(path=path)
         self.augmenter = IRCoTAugmenter()
         self.generator = GenChatOpenAI(
             openai_api_key="EMPTY",
@@ -123,12 +115,6 @@ class IRCoT:
             temperature=0,
             model="meta-llama/Llama-3.1-8B-Instruct"
         )
-        """
-        docker run --rm --gpus device=0 \
-        -p 8000:8000 \
-        vllm/vllm-openai:latest \
-        --model meta-llama/Meta-Llama-3.1-8B-Instruct
-        """
 
     def add_docs(self, documents):
         self.retriever.add(
@@ -144,29 +130,33 @@ class IRCoT:
     ):
         if verbose:
             print(f"Query: {query}")
-        current_thought = query
+        current_thought = [query]
 
         for step in range(steps):
             if verbose:
                 print(f"Step {step + 1}/{steps}")
 
             relevant_docs = self.retriever.query([current_thought]).get()
-
+            if verbose:
+                print(f"\nRelevant docs: {relevant_docs}")
+    
             prompt = self.augmenter.generate_prompt(
                 relevant_docs, [query], [request_id]
             ).get()
 
             if verbose:
-                print(f"Prompt: {prompt}")
+                print(f"\nPrompt: {prompt}")
 
-            response = self.generator.generate(prompt)
-
-            current_thought = self.augmenter.add_thought(response, [request_id])
+            response = self.generator.generate(prompt).get()
             if verbose:
-                print(f"Response: {current_thought}")
+                print(f"\nResponse: {response}")
+
+            current_thought = self.augmenter.add_thought(response, [request_id]).get()[0]
+            if verbose:
+                print(f"\nThought: {current_thought}")
 
             # If the answer is found, break the loop
-            if isinstance(current_thought, str) and "answer is:" in current_thought:
+            if "answer is:" in str(current_thought):
                 break
 
         return current_thought

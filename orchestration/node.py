@@ -20,6 +20,11 @@ if project_root not in sys.path:
 
 import logging
 
+
+from ragoo.rag.retrieve import ChromaRetriever
+from ragoo.core.graph import CallNode
+from ragoo.rag.langchain.llms.chat_models import LangchainChatOpenAI
+
 output_dir = os.environ["WORKSPACE_DIR"]
 NODE_ID = os.environ["NODE_ID"]
 NODE_LOG_FILENAME = f"{output_dir}/log/node{NODE_ID}.log"
@@ -31,11 +36,6 @@ logging.basicConfig(
     level=logging.INFO,
     filemode="a",
 )
-
-from ragoo.rag.retrieve import ChromaRetriever
-from ragoo.core.graph import CallNode
-from ragoo.rag.langchain.llms.chat_models import LangchainChatOpenAI
-
 
 ENFORCE_SLO = True
 
@@ -368,23 +368,6 @@ class Node:
         )
         args = batched_requests.batched_args
         kwargs = batched_requests.batched_kwargs
-        
-        if (
-            isinstance(self.rag_component, ChromaRetriever)
-            and func_name == "query"
-            and "query_texts" not in kwargs
-            and (
-                (
-                    isinstance(args[0], str)
-                    or (
-                        isinstance(args[0], list)
-                        and all(isinstance(x, str) for x in args[0])
-                    )
-                )
-            )
-        ):
-            kwargs["query_texts"] = args.pop(0)
-
         logging.info(
             f"[NODE {self.server_address} ({self.rag_component})]: Processing batched request for function '{func_name}' with {len(batched_requests.batched_ids)} requests."
         )
