@@ -111,24 +111,27 @@ def assign_ip_to_node(
                     # Allow GPU to be assigned to an IP with CPU or light workload
                     # TODO for now, just assign ports on FIFO basis
                     ip_to_workload_types[ip].add(rag_workload_type)
-                    available_vllm_ports = vllm_ports.get(ip, [])
-                    while len(available_vllm_ports) > 0 and rag_config['unallocated_resources'] > 0:
-                        # print(f"ip: {ip}, available_vllm_ports: {available_vllm_ports}")
-                        vllm_port = None
-                        if len(available_vllm_ports) > 0:
-                            vllm_port = available_vllm_ports.pop(0)
-                            rag_config['unallocated_resources'] -= 1
-                            node_configs.append(
-                                NodeConfig(
-                                    node_index=rag_index,
-                                    ip_address=ip,
-                                    batch_size=single_rag_batch_size,
-                                    max_delay=get_default_max_delay('GPU'), # TODO will adjust this
-                                    resources=1, # Each node gets 1 resource unit
-                                    vllm_port=vllm_port,
+                    if vllm_ports is not None:
+                        available_vllm_ports = vllm_ports.get(ip, [])
+                        while len(available_vllm_ports) > 0 and rag_config['unallocated_resources'] > 0:
+                            # print(f"ip: {ip}, available_vllm_ports: {available_vllm_ports}")
+                            vllm_port = None
+                            if len(available_vllm_ports) > 0:
+                                vllm_port = available_vllm_ports.pop(0)
+                                rag_config['unallocated_resources'] -= 1
+                                node_configs.append(
+                                    NodeConfig(
+                                        node_index=rag_index,
+                                        ip_address=ip,
+                                        batch_size=single_rag_batch_size,
+                                        max_delay=get_default_max_delay('GPU'), # TODO will adjust this
+                                        resources=1, # Each node gets 1 resource unit
+                                        vllm_port=vllm_port,
+                                    )
                                 )
-                            )
-                            configured_num += 1
+                                configured_num += 1
+                    else:
+                        raise NotImplementedError("vllm_ports is not provided, cannot assign GPU workloads")
                     # break
                 elif rag_workload_type == "light":
                     if rag_config['unallocated_resources'] <= 0:

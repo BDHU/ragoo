@@ -11,6 +11,8 @@ from transformers.utils import logging
 from semantic_text_splitter import TextSplitter
 from itertools import chain
 
+from .prompt import en_prompts, zh_prompts
+
 sys.path.append(os.environ["WORKSPACE_DIR"])
 
 import ragoo
@@ -134,18 +136,25 @@ class DenseRetriever(Retriever):
         self.retrieval_corpus = self.text_splitter.chunks(context)
         self.add(self.retrieval_corpus)
         
+        self.prompts = en_prompts
+        
     @ragoo.make
     def format_retrieved_results(self, topk):
         # get queries, scores_list, indices_list
         queries = [t[0] for t in topk]
         topk_scores_list = [t[1] for t in topk]
         topk_indices_list = [t[2] for t in topk]
-        results = []
+        knowledge = []
         for topk_scores, topk_indices in zip(topk_scores_list, topk_indices_list):
-            topk_indices = list(chain(*[topk_index.tolist() for topk_index in topk_indices]))
+            topk_indices = list(chain(*[topk_index for topk_index in topk_indices]))
             topk_indices = sorted(set([x for x in topk_indices if x > -1]))
-            results.append([self.retrieval_corpus[i].strip() for i in topk_indices])
-        return [[q, k] for q, k in zip(queries, results)]   # return [queries, knowledge]
+            knowledge.append([self.retrieval_corpus[i].strip() for i in topk_indices])
+            
+        prompts = []
+        for q, k in zip(queries, knowledge):
+            prompt = self.prompts["qa_gen"].format(input=q, context=k) if q else self.prompts["qa_gen"].format(context=k)
+            prompts.append(prompt)
+        return prompts   # return prompts
 
     @property
     def device(self):

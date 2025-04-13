@@ -83,7 +83,7 @@ class IRCoT:
     def __init__(self, k: int = 6, path: str = "./chroma_db"):
         self.retriever = IRCoTRetriever(k, path=path)
         self.augmenter = IRCoTAugmenter()
-        self.generator = VLLM(model="meta-llama/Llama-3.2-1B-Instruct")
+        self.generator = VLLM(model="meta-llama/Meta-Llama-3.1-8B-Instruct")
         self.request_id = 0
 
     def add_docs(self, documents):

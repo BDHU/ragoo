@@ -16,6 +16,7 @@ import logging
 import os
 
 RESPONSE_METADATA_INDEX = 1
+DEFAULT_SLO_LATENCY = 2 # seconds
 
 workspace_dir = os.environ["WORKSPACE_DIR"]
 sys.path.append(os.environ["WORKSPACE_DIR"])
@@ -39,15 +40,15 @@ from orchestration.worker_queue import (
 
 from ragoo.utils import ResponseMetadata
 
+ENFORCE_SLO = False
 
 def get_response_metadata(response: Any):
     """This is called by the _handle_completed_request by the Scheduler to get each request's metadata"""
     if len(response) == 2:
         meta = response[RESPONSE_METADATA_INDEX]
-        return ResponseMetadata(
-            prompt_tokens=meta["prompt_tokens"],
-            completion_tokens=meta["completion_tokens"],
-        )
+        return ResponseMetadata(prompt_tokens=meta["prompt_tokens"], completion_tokens=meta["completion_tokens"])
+    else:
+        raise ValueError(f"Expect the final returned value to contain output Metadata. Invalid response format: {response}")
     return ResponseMetadata(
         prompt_tokens=0,
         completion_tokens=0,
@@ -84,11 +85,15 @@ class SchedulerFront(scheduler_pb2_grpc.SchedulerServicer):
         self.node_request_times = {}
         self.pipeline_collector = PipelineDataCollector()
 
+        self._init_id_metadata()
         self.num_requests = 0
         self.system_status = SchedulerStatus(
             total_completion_tokens=0,
             total_prompt_tokens=0,
         )
+        
+    def _init_id_metadata(self):
+        self.id_to_time = {}
 
     def RegisterServer(self, request, context):
         node_info = json.loads(request.payload)
@@ -103,12 +108,20 @@ class SchedulerFront(scheduler_pb2_grpc.SchedulerServicer):
         return node_pb2.Response(payload="")
 
     def RunRAG(self, request, context):
-        self.num_requests += 1
-        request_id = self.num_requests
-        request_info = json.loads(request.payload)
-        request_info["request_id"] = request_id
-        self.request_queue.put(request_info)
-        self.id_to_time[request_id] = {"start_time": time.monotonic(), "end_time": None}
+        """Initialize a request, add SLO information if necessary
+        """
+        try:
+            self.num_requests += 1
+            request_id = self.num_requests
+            request_info = json.loads(request.payload)
+            request_info["request_id"] = request_id
+            slo_latency = request_info.get("slo_latency", DEFAULT_SLO_LATENCY)
+            req_deadline = time.monotonic() + slo_latency
+            self.request_queue.put(request_info)
+            self.id_to_time[request_id] = {"start_time": time.monotonic(), "end_time": None, "slo_latency": slo_latency, "request_deadline": req_deadline}
+        except Exception as e:
+            logging.error(f"[SCH]: Error while processing request: {e}")
+            exit()
         return node_pb2.Response(payload=str(request_id))
     
     def DumpPipelineData(self, request, context):
@@ -123,47 +136,55 @@ class SchedulerFront(scheduler_pb2_grpc.SchedulerServicer):
         return node_pb2.Response(payload=json.dumps(payload.__dict__))
 
     def RecvResponse(self, request, context):
-        response = json.loads(request.payload)
-        node_id = response["node_id"]
-        request_id = response["request_id"]
-        self.lb.decrement_pending(response["address"])
+        try:
+            response = json.loads(request.payload)
 
-        duration = time.monotonic() - self.node_request_times[request_id]
-        self.pipeline_collector.set_last_node_time(request_id, duration)
+            node_id = response["node_id"]
+            request_id = response["request_id"]
+            self.lb.decrement_pending(response["address"])
 
-        logging.info(
-            f"[SCH]: Received response for request {request_id} from node {node_id}"
-        )
+            duration = time.monotonic() - self.node_request_times[request_id]
+            self.pipeline_collector.set_last_node_time(request_id, duration)
 
-        if self.modes[node_id] == utils.MODE_TYPES[1]:
-            key = (request_id, node_id)
-            self.partitions[key].append(response["output"])
-            if len(self.partitions[key]) == len(self.id_to_servers[node_id]):
-                response = {
-                    "request_id": request_id,
-                    "node_id": node_id,
-                    "output": str(self.partitions[key]),  # TODO: Add joining logic
-                }
-                self.request_queue.put(response)
-                del self.partitions[key]
-        else:
-            self.pipeline_collector.set_max_intermediate_query_length(
-                request_id, len(response["output"])
+            logging.info(
+                f"[SCH]: Received response for request {request_id} from node {node_id}"
             )
-            self.request_queue.put(response)
 
-        return node_pb2.Response(payload="")
+            if self.modes[node_id] == utils.MODE_TYPES[1]:
+                key = (request_id, node_id)
+                self.partitions[key].append(response["output"])
+                if len(self.partitions[key]) == len(self.id_to_servers[node_id]):
+                    response = {
+                        "request_id": request_id,
+                        "node_id": node_id,
+                        "output": str(self.partitions[key]),  # TODO: Add joining logic
+                    }
+                    self.request_queue.put(response)
+                    del self.partitions[key]
+            else:
+                self.pipeline_collector.set_max_intermediate_query_length(
+                    request_id, len(response["output"])
+                )
+                self.request_queue.put(response)
+
+            return node_pb2.Response(payload="")
+        except Exception as e:
+            logging.error(f"[SCH]: Error while receiving response: {e}")
+            exit()
 
     def return_requests(self):
-        requests = []
-        while not self.request_queue.empty():
-            requests.append(self.request_queue.get())
-        return requests
-
+        try:
+            requests = []
+            while not self.request_queue.empty():
+                requests.append(self.request_queue.get())
+            return requests
+        except Exception as e:
+            logging.error(f"[SCH]: Error while returning requests: {e}")
+            exit()
+    
     def update_scheduler_status(self, status: SchedulerStatus):
         logging.info(f"[SCH]: Updating scheduler status: {status}")
         self.system_status = status
-
 
 class Scheduler:
     def __init__(self):
@@ -186,10 +207,7 @@ class Scheduler:
             time.sleep(1)
 
         logging.info("[SCH]: All node servers have registered...")
-
-        self.id_to_pipeline_stage = {}
-        self.id_to_parameters = {}
-
+        
         self.loop_mode = len(sys.argv) > 4
         if self.loop_mode:
             self.id_to_count = defaultdict(lambda: 1)
@@ -197,12 +215,30 @@ class Scheduler:
             self.end_condition = (
                 None if len(sys.argv) <= 5 else lambda output: sys.argv[5] in output
             )
-
+        
+        self._init_request_metadata()
+        self._init_generation_stats()
+        self._init_sys_stats()
+        self._init_stage_stats()
+        
+        self.enforce_slo = ENFORCE_SLO
+        
+    def _init_stage_stats(self):
+        self.stage_till_completions = {}
+        
+    def _init_request_metadata(self):
+        self.id_to_pipeline_stage = {}
+        self.id_to_parameters = {}
+        
+    def _init_generation_stats(self):
         self.total_prompt_tokens = 0
         self.total_completion_tokens = 0
         self.total_tokens = 0
         self.num_finished_req = 0
-
+        self.num_dropped_req = 0
+        self.slo_violations = 0
+        
+    def _init_sys_stats(self):
         self.window_prev_time = 0
         self.window_size = (
             20  # calculate tokens/second and seconds/token every 20 iterations
@@ -244,7 +280,7 @@ class Scheduler:
         )
         return self.worker_pool
 
-    def _intialize_request(self, request):
+    def _initialize_request(self, request):
         request_id = request["request_id"]
         if request_id not in self.id_to_pipeline_stage:
             self.id_to_pipeline_stage[request_id] = -1
@@ -254,7 +290,13 @@ class Scheduler:
             )
         return request_id
 
-    def _process_pipeline_stage(self, request, request_id, pipeline_stage):
+    def _process_pipeline_stage(
+        self,
+        request,
+        request_id,
+        pipeline_stage,
+        req_estimated_time_left,
+    ):
         prev_output = (
             request["query"]
             if pipeline_stage == 0
@@ -269,6 +311,7 @@ class Scheduler:
             prev=prev_output,
             parameters=self.id_to_parameters[request_id][pipeline_stage],
             operation=self.computation_graph[pipeline_stage],
+            req_estimated_time_left=req_estimated_time_left,
         )
 
     def _handle_completed_request(self, request, request_id):
@@ -312,33 +355,100 @@ class Scheduler:
                 f"[SCH]: Finished request {request_id} in {total_time:.4f} seconds. Output: {output}"
             )
 
+    def slo_ok(self, request_info):
+        """Returns True if the request is still within its SLO deadline, False otherwise
+        """
+        req_id = request_info["request_id"]
+        cur = time.monotonic()
+        req_deadline = self.scheduler_frontend.id_to_time[req_id]["request_deadline"]
+        if cur > req_deadline:
+            logging.info(f"[SCH]: Request {req_id} has exceeded its SLO deadline.")
+            return False
+        return True
+    
+    def drop_request(self, request_info):
+        if self.enforce_slo:
+            req_id = request_info["request_id"]
+            self.id_to_pipeline_stage.pop(req_id, None)
+            self.id_to_parameters.pop(req_id, None)
+            self.scheduler_frontend.id_to_time.pop(req_id, None)
+            self.num_dropped_req += 1
+            if self.loop_mode:
+                self.id_to_count.pop(req_id, None)
+            logging.info(f"[SCH]: Dropped request {req_id} due to SLO violation.")
+
+    def estimate_time_left(self, request_info):
+        try:
+            req_id = request_info["request_id"]
+            req_start_time = self.scheduler_frontend.id_to_time[req_id]["start_time"]
+            elapsed_time = time.monotonic() - req_start_time
+            
+            # get the current pipeline stage
+            req_ddl = self.scheduler_frontend.id_to_time[req_id]["request_deadline"]
+            pipeline_stage = self.id_to_pipeline_stage[req_id]
+            # get the average time it takes to process from the beginning
+            # of the current stage till completion
+            avg_stage_till_completion = self.stage_till_completions.get(pipeline_stage, 0)
+            estimated_completion_time = req_start_time + elapsed_time + avg_stage_till_completion
+            estimated_time_left = req_ddl - estimated_completion_time
+            return estimated_time_left
+        except Exception as e:
+            logging.error(f"[SCH]: Error while estimating request time: {e}")
+        
+
     def run(self):
         while True:
             requests = self.scheduler_frontend.return_requests()
             for request in requests:
-                request_id = self._intialize_request(request)
+                request_id = self._initialize_request(request)
                 self.id_to_pipeline_stage[request_id] += 1
                 pipeline_stage = self.id_to_pipeline_stage[request_id]
-                logging.info(
-                    f"[SCH]: request_id: {request_id}, pipeline_stage: {pipeline_stage}"
-                )
-                logging.info(
-                    f"[SCH]: Computation graph length: {len(self.computation_graph)}"
-                )
-                if pipeline_stage >= len(self.computation_graph):
-                    self._handle_completed_request(request, request_id)
+                
+                if not self.slo_ok(request):
+                    self.drop_request(request)
+                    req_estimated_time_left = self.estimate_time_left(request)
+                    pass    #T TODO fow not don't do anything
+                    # continue
                 else:
-                    # TODO: tentative plan: instead of calling process() immediately, for each component
-                    # in one stage, we define the batch size and allocate a bin for each component,
-                    # whenever, a bin is filled, the process is triggered!
-                    # last, if all requests are exaughsted, we submit all request from all bins that haven't reached
-                    # their max batch sizes. (alternatively, we can use a timeout?)
-                    self._process_pipeline_stage(request, request_id, pipeline_stage)
+                    # get already elapsed time
+                    # estimate time till completion
+                    req_estimated_time_left = self.estimate_time_left(request)
+                    pass
+                
+                logging.info(f"[SCH]: request_id: {request_id}, pipeline_stage: {pipeline_stage}")
+                logging.info(f"[SCH]: Computation graph length: {len(self.computation_graph)}")
+                
+                try:
+                    if pipeline_stage >= len(self.computation_graph):
+                        self._handle_completed_request(request, request_id)
+                    else:
+                        # TODO: tentative plan: instead of calling process() immediately, for each component
+                        # in one stage, we define the batch size and allocate a bin for each component,
+                        # whenever, a bin is filled, the process is triggered!
+                        # last, if all requests are exaughsted, we submit all request from all bins that haven't reached
+                        # their max batch sizes. (alternatively, we can use a timeout?)
+                        self._process_pipeline_stage(
+                            request,
+                            request_id,
+                            pipeline_stage,
+                            req_estimated_time_left,
+                        )
+                except Exception as e:
+                    logging.error(f"[SCH]: Error while processing request: {e}")
+                    exit()
 
-    def _format_request(self, request_id, prev, parameters, operation):
+    def _format_request(
+        self,
+        request_id,
+        prev,
+        parameters,
+        operation,
+        req_estimated_time_left,
+    ):
         return json.dumps(
             {
                 "request_id": request_id,
+                "req_estimated_time_left": req_estimated_time_left,
                 "func_module": operation.get("func_module"),
                 "func_name": operation.get("func_name"),
                 "args": (
@@ -361,7 +471,14 @@ class Scheduler:
             f"Invalid mode '{mode}' for node {node_id}. Expected 'replication' or 'partition'."
         )
 
-    def process(self, request_id, prev, parameters, operation):
+    def process(
+        self,
+        request_id,
+        prev,
+        parameters,
+        operation,
+        req_estimated_time_left,
+    ):
         addresses = self._get_addresses(str(operation["calling_obj_id"]))
         logging.info(
             f"[SCH]: Processing stage {self.id_to_pipeline_stage[request_id]} for request {request_id} on addresses {addresses}",
@@ -370,7 +487,7 @@ class Scheduler:
             with grpc.insecure_channel(address) as channel:
                 stub = node_pb2_grpc.NodeStub(channel)
                 request_payload = self._format_request(
-                    request_id, prev, parameters, operation
+                    request_id, prev, parameters, operation, req_estimated_time_left
                 )
                 self.scheduler_frontend.node_request_times[request_id] = (
                     time.monotonic()
