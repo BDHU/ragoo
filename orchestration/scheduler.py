@@ -11,14 +11,14 @@ from protos import scheduler_pb2_grpc, node_pb2_grpc, node_pb2
 from collections import defaultdict
 from dataclasses import dataclass
 from typing import Any
-
+from feature_extractor import PipelineDataCollector
 import logging
 import os
 
 RESPONSE_METADATA_INDEX = 1
 
 workspace_dir = os.environ["WORKSPACE_DIR"]
-sys.path.append(os.environ['WORKSPACE_DIR'])
+sys.path.append(os.environ["WORKSPACE_DIR"])
 
 SCHEDULER_LOG_FILENAME = f"{workspace_dir}/log/scheduler.log"
 os.makedirs(os.path.dirname(f"{workspace_dir}/log/"), exist_ok=True)
@@ -30,34 +30,44 @@ logging.basicConfig(
     filemode="w",
 )
 
-from orchestration.worker_queue import Worker, WorkerPool, WorkerConfig, WorkerPoolConfig
+from orchestration.worker_queue import (
+    Worker,
+    WorkerPool,
+    WorkerConfig,
+    WorkerPoolConfig,
+)
 
 from ragoo.utils import ResponseMetadata
 
 
 def get_response_metadata(response: Any):
-    """This is called by the _handle_completed_request by the Scheduler to get each request's metadata
-    """
+    """This is called by the _handle_completed_request by the Scheduler to get each request's metadata"""
     if len(response) == 2:
         meta = response[RESPONSE_METADATA_INDEX]
-        return ResponseMetadata(prompt_tokens=meta["prompt_tokens"], completion_tokens=meta["completion_tokens"])
+        return ResponseMetadata(
+            prompt_tokens=meta["prompt_tokens"],
+            completion_tokens=meta["completion_tokens"],
+        )
     return ResponseMetadata(
         prompt_tokens=0,
         completion_tokens=0,
     )
+
 
 @dataclass
 class SchedulerStatus:
     """
     Status of the scheduler.
     """
+
     total_prompt_tokens: int = 0
     total_completion_tokens: int = 0
     seconds_per_token: float = 0.0
     tokens_per_second: float = 0.0
-    
+
     def __post_init__(self):
         self.total_tokens = self.total_prompt_tokens + self.total_completion_tokens
+
 
 class SchedulerFront(scheduler_pb2_grpc.SchedulerServicer):
     def __init__(self):
@@ -69,7 +79,11 @@ class SchedulerFront(scheduler_pb2_grpc.SchedulerServicer):
         self.lb = load_balancer.LoadBalancer()
         self.id_to_servers = defaultdict(list)
         self.partitions = defaultdict(list)
+
         self.id_to_time = {}
+        self.node_request_times = {}
+        self.pipeline_collector = PipelineDataCollector()
+
         self.num_requests = 0
         self.system_status = SchedulerStatus(
             total_completion_tokens=0,
@@ -83,7 +97,9 @@ class SchedulerFront(scheduler_pb2_grpc.SchedulerServicer):
         rag_name = node_info["rag_name"]
         self.id_to_servers[node_id].append(node_address)
         self.lb.add_address(node_id=node_id, address=node_address)
-        logging.info(f"[SCH]: Registered server {node_id} at {node_address} of RAG '{rag_name}'")
+        logging.info(
+            f"[SCH]: Registered server {node_id} at {node_address} of RAG '{rag_name}'"
+        )
         return node_pb2.Response(payload="")
 
     def RunRAG(self, request, context):
@@ -94,10 +110,14 @@ class SchedulerFront(scheduler_pb2_grpc.SchedulerServicer):
         self.request_queue.put(request_info)
         self.id_to_time[request_id] = {"start_time": time.monotonic(), "end_time": None}
         return node_pb2.Response(payload=str(request_id))
+    
+    def DumpPipelineData(self, request, context):
+        self.pipeline_collector.save()
+        return node_pb2.Response(payload="")
 
     def GetRequestMetrics(self, request, context):
         return node_pb2.Response(payload=json.dumps(self.id_to_time))
-    
+
     def GetSchedulerStatus(self, request, context):
         payload = self.system_status
         return node_pb2.Response(payload=json.dumps(payload.__dict__))
@@ -107,6 +127,9 @@ class SchedulerFront(scheduler_pb2_grpc.SchedulerServicer):
         node_id = response["node_id"]
         request_id = response["request_id"]
         self.lb.decrement_pending(response["address"])
+
+        duration = time.monotonic() - self.node_request_times[request_id]
+        self.pipeline_collector.set_last_node_time(request_id, duration)
 
         logging.info(
             f"[SCH]: Received response for request {request_id} from node {node_id}"
@@ -124,6 +147,9 @@ class SchedulerFront(scheduler_pb2_grpc.SchedulerServicer):
                 self.request_queue.put(response)
                 del self.partitions[key]
         else:
+            self.pipeline_collector.set_max_intermediate_query_length(
+                request_id, len(response["output"])
+            )
             self.request_queue.put(response)
 
         return node_pb2.Response(payload="")
@@ -133,7 +159,7 @@ class SchedulerFront(scheduler_pb2_grpc.SchedulerServicer):
         while not self.request_queue.empty():
             requests.append(self.request_queue.get())
         return requests
-    
+
     def update_scheduler_status(self, status: SchedulerStatus):
         logging.info(f"[SCH]: Updating scheduler status: {status}")
         self.system_status = status
@@ -145,8 +171,10 @@ class Scheduler:
         logging.info(
             f"[SCH]: Initializing scheduler at address {utils.get_ip_address()}:{utils.SCHEDULER_PORT}"
         )
-        
-        self.computation_graph = utils.load_node_config(sys.argv[1], logfile=SCHEDULER_LOG_FILENAME)
+
+        self.computation_graph = utils.load_node_config(
+            sys.argv[1], logfile=SCHEDULER_LOG_FILENAME
+        )
         num_servers = int(sys.argv[3])
 
         logging.info("[SCH] Waiting for all node servers to register...")
@@ -169,14 +197,16 @@ class Scheduler:
             self.end_condition = (
                 None if len(sys.argv) <= 5 else lambda output: sys.argv[5] in output
             )
-        
+
         self.total_prompt_tokens = 0
         self.total_completion_tokens = 0
         self.total_tokens = 0
         self.num_finished_req = 0
-        
+
         self.window_prev_time = 0
-        self.window_size = 20    # calculate tokens/second and seconds/token every 20 iterations
+        self.window_size = (
+            20  # calculate tokens/second and seconds/token every 20 iterations
+        )
         self.window_total_completion_tokens = 0
         self.window_initialized = False
         self.tokens_per_second = 0
@@ -186,7 +216,7 @@ class Scheduler:
         if not self.window_initialized:
             self.window_prev_time = req_start_time
             self.window_initialized = True
-            
+
         elapsed_time = req_finish_time - self.window_prev_time
         tokens_per_second = self.window_total_completion_tokens / elapsed_time
         seconds_per_token = elapsed_time / self.window_total_completion_tokens
@@ -199,8 +229,6 @@ class Scheduler:
         )
 
         return tokens_per_second, seconds_per_token
-
-
 
     def worker_pool_init(
         self,
@@ -221,6 +249,9 @@ class Scheduler:
         if request_id not in self.id_to_pipeline_stage:
             self.id_to_pipeline_stage[request_id] = -1
             self.id_to_parameters[request_id] = request["parameters"]
+            self.scheduler_frontend.pipeline_collector.set_initial_query_length(
+                request_id, len(request["query"])
+            )
         return request_id
 
     def _process_pipeline_stage(self, request, request_id, pipeline_stage):
@@ -259,7 +290,9 @@ class Scheduler:
             self.num_finished_req += 1
             self.window_total_completion_tokens += response_meta.completion_tokens
             self.tokens_per_sec, self.seconds_per_tok = self.update_tokens_stats(
-                req_start_time=self.scheduler_frontend.id_to_time[request_id]["start_time"],
+                req_start_time=self.scheduler_frontend.id_to_time[request_id][
+                    "start_time"
+                ],
                 req_finish_time=end_time,
             )
             self.scheduler_frontend.update_scheduler_status(
@@ -270,7 +303,7 @@ class Scheduler:
                     tokens_per_second=self.tokens_per_sec,
                 )
             )
-            
+
             self.scheduler_frontend.id_to_time[request_id]["end_time"] = end_time
             total_time = (
                 end_time - self.scheduler_frontend.id_to_time[request_id]["start_time"]
@@ -286,8 +319,12 @@ class Scheduler:
                 request_id = self._intialize_request(request)
                 self.id_to_pipeline_stage[request_id] += 1
                 pipeline_stage = self.id_to_pipeline_stage[request_id]
-                logging.info(f"[SCH]: request_id: {request_id}, pipeline_stage: {pipeline_stage}")
-                logging.info(f"[SCH]: Computation graph length: {len(self.computation_graph)}")
+                logging.info(
+                    f"[SCH]: request_id: {request_id}, pipeline_stage: {pipeline_stage}"
+                )
+                logging.info(
+                    f"[SCH]: Computation graph length: {len(self.computation_graph)}"
+                )
                 if pipeline_stage >= len(self.computation_graph):
                     self._handle_completed_request(request, request_id)
                 else:
@@ -334,6 +371,9 @@ class Scheduler:
                 stub = node_pb2_grpc.NodeStub(channel)
                 request_payload = self._format_request(
                     request_id, prev, parameters, operation
+                )
+                self.scheduler_frontend.node_request_times[request_id] = (
+                    time.monotonic()
                 )
                 stub.RecvRequest(node_pb2.Request(payload=request_payload))
                 logging.info(
