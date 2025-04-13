@@ -258,8 +258,12 @@ class TransformChatOpenAI(LangchainChatOpenAI):
             query, need_better_query = query_info
             
             if need_better_query:
-                better_query = self.llm.invoke(query).content
-                do_web_search = True
+                try:
+                    better_query = self.llm.invoke(query).content
+                    do_web_search = True
+                except:
+                    better_query = query
+                    do_web_search = False
             else:
                 better_query = query
                 do_web_search = False
@@ -299,6 +303,7 @@ class GenChatOpenAI(LangchainChatOpenAI):
         **kwargs: Mapping[str, Any]
     ) -> Mapping[str, str]:
         queries = states
+        
         results = self.llm.batch(queries, *args, **kwargs)
         results = [(r.content, ResponseMetadata(prompt_tokens=r.usage_metadata.get('input_tokens'), completion_tokens=r.usage_metadata.get('output_tokens')).__dict__) for r in results]
         return results
@@ -310,7 +315,10 @@ class GenChatOpenAI(LangchainChatOpenAI):
         grader_prompts = states['grader_prompts']
         queries = states['queries']
         docs = states['docs'] if 'docs' in states else None
-        results = self.llm.batch(grader_prompts)
+        try:
+            results = self.llm.batch(grader_prompts)
+        except Exception as e:
+            results = queries
         results = [r.content for r in results]
         results = {
             'gen_outputs': results,

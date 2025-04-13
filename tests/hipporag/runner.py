@@ -96,8 +96,8 @@ if __name__ == "__main__":
     parser.add_argument("--num_trials", type=int, default=2)
     args = parser.parse_args()
 
-    batch_sizes = [1, 2, 4, 8, 16, 32, 64]
-    all_batch_times = {size: [] for size in batch_sizes}
+    # batch_sizes = [1, 2, 4, 8]
+    # all_batch_times = {size: [] for size in batch_sizes}
 
     dataloader = HippoRAGLoader(
         dataset_name="sentence-transformers/eli5",
@@ -106,29 +106,62 @@ if __name__ == "__main__":
         trust_remote_code=True,
         default_batch=1,
     )
+    
+    dataloader.set_interval(1)
+    dataloader.set_batch_size(32)
 
-    queries = dataloader.get_random_batch(batch_size=sum(batch_sizes) * args.num_trials)
+    # queries = dataloader.get_random_batch(batch_size=sum(batch_sizes) * args.num_trials)
 
     channel = grpc.insecure_channel(f"{args.scheduler_address}:{utils.SCHEDULER_PORT}")
     stub = scheduler_pb2_grpc.SchedulerStub(channel)
     warmup(stub=stub)
 
+    # query_index = 0
+    # for trial in range(args.num_trials):
+    #     print(f"Trial {trial + 1}/{args.num_trials}")
+    #     for index, batch_size in enumerate(batch_sizes):
+    #         request_ids = []
+    #         for query in queries[query_index : query_index + batch_size]:
+    #             request_id = _send_query(stub=stub, query=query)
+    #             request_ids.append(request_id)
+
+    #         _, batch_time = _wait_for_batch_completion(stub, request_ids)
+    #         all_batch_times[len(request_ids)].append(batch_time)
+    #         query_index += batch_size
+
+    # avg_batch_times = {
+    #     size: sum(times) / len(times) for size, times in all_batch_times.items()
+    # }
+
+    # print("Batch sizes:", batch_sizes)
+    # print("Average batch times:", [avg_batch_times[size] for size in batch_sizes])
+
+
+
+
+
     query_index = 0
-    for trial in range(args.num_trials):
-        print(f"Trial {trial + 1}/{args.num_trials}")
-        for index, batch_size in enumerate(batch_sizes):
-            request_ids = []
-            for query in queries[query_index : query_index + batch_size]:
-                request_id = _send_query(stub=stub, query=query)
-                request_ids.append(request_id)
-
-            _, batch_time = _wait_for_batch_completion(stub, request_ids)
-            all_batch_times[len(request_ids)].append(batch_time)
-            query_index += batch_size
-
-    avg_batch_times = {
-        size: sum(times) / len(times) for size, times in all_batch_times.items()
-    }
-
-    print("Batch sizes:", batch_sizes)
-    print("Average batch times:", [avg_batch_times[size] for size in batch_sizes])
+    request_ids = []
+    experiment_start_time = time.monotonic()
+    query_id = 0
+    for b_id, batch in enumerate(dataloader):
+        # query = batch[0]
+        for query in batch:
+            request_id = _send_query(stub, query)
+            query_id += 1
+            request_ids.append(request_id)
+            send_time = time.monotonic()  # Record the time the request was sent
+            print(f"Sent query: {query} at time: {send_time}")
+        # _, batch_time = _wait_for_batch_completion(stub, request_ids)
+        
+        if b_id >= 5:
+            break
+    
+    _, batch_time = _wait_for_batch_completion(stub, request_ids)
+    print(f"Experiment took {time.monotonic() - experiment_start_time:.2f}s")
+    # get number of tokens
+    metadata = stub.GetSchedulerStatus(scheduler_pb2.Request(payload=""))
+    metadata = json.loads(metadata.payload)
+    print(metadata)
+    print(f"Tokens/s: {metadata['total_completion_tokens'] / batch_time:.2f}")
+    print(f"Seconds/token: {batch_time / metadata['total_completion_tokens']:.2f}")

@@ -23,7 +23,8 @@ with torch.no_grad():
     # pipe.memorize(test_txt, save_dir="cache/harry_potter_mistral/", print_stats=True)
     print(f"Prefilling takes {round(time.time()-start,2)} second for the full book.")
 
-    query = ["how many times does the chamber be opened in Harry Potter?", "Who is the author of Harry Potter?"]
+    # query = ["how many times does the chamber be opened in Harry Potter?", "Who is the author of Harry Potter?"]
+    query = ["how many times does the chamber be opened in Harry Potter?"]
     # query = ["how many times does the chamber be opened in Harry Potter?"]
     res = pipe(query=query, task_type="memorag", max_new_tokens=256)
     print(f"Using MemoRAG to produce the answer: \n{res}")
@@ -42,8 +43,8 @@ with torch.no_grad():
         return tokens / time
 
     print("start experiments")
-    trial = 15
-    batch_sizes = [1]
+    trial = 7
+    batch_sizes = [64]
     for batch_size in batch_sizes:
         print("----------------------------")
         print("batch size: ", batch_size)
@@ -55,7 +56,7 @@ with torch.no_grad():
             batch = next(dataloader)
             
             batch_time_start = time.time()
-            output = pipe(context=test_txt, query=batch, task_type="memorag", max_new_tokens=256).get()
+            output = [o[0] for o in pipe(query=batch, task_type="memorag", max_new_tokens=256).get()]
             batch_time_end = time.time()
             batch_time = batch_time_end - batch_time_start
             with ThreadPoolExecutor() as executor:

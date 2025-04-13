@@ -1,6 +1,7 @@
 import sys, os
 
 import torch
+import time
 from transformers.utils import logging
 from typing import Dict, Union, List, Optional
 from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig, DynamicCache
@@ -18,10 +19,14 @@ from typing import Any, Mapping
 import numpy as np
 # from minference import MInference
 
+from transformers.utils import logging as hf_logging
+hf_logging.disable_progress_bar()
+
 sys.path.append(os.environ["WORKSPACE_DIR"])
 
 import ragoo
 from ragoo import GoogleGenerator, HFGenerator, ChromaRetriever, Generator, Retriever, Augmenter
+from ragoo.utils import ResponseMetadata
 
 logger = logging.get_logger(__name__)          
 
@@ -45,6 +50,8 @@ class DenseRetrieverWrapper(DenseRetriever):
         queries,
         hits:Optional[int]=None
     ):
+        
+        start = time.monotonic()
         # comes into the form return [query, retrieval_queries]
         queries = [query[0] for query in queries]
         retrieved_results = [query[1] for query in queries]
@@ -59,9 +66,12 @@ class DenseRetrieverWrapper(DenseRetriever):
         for q in queries:
             embeddings = self.encode(q, field="query").cpu().numpy().astype(np.float32, order="C")
             scores, indices = self._index.search(embeddings, hits)
-            scores_list.append(scores)
-            indices_list.append(indices)
+            scores_list.append(scores.tolist())
+            indices_list.append(indices.tolist())
 
+        print(f"----- search() -----")
+        print(f"batch size: {len(queries)}")
+        print(f"search() took {time.monotonic() - start} seconds")
         return [[q, s, i] for q, s, i in zip(queries, scores_list, indices_list)]
 
 class MemoAugmenter(Augmenter):
@@ -74,6 +84,7 @@ class MemoAugmenter(Augmenter):
     @ragoo.make
     def prepare_retrieval_query(self, surrogate_queries):
         # get return [query, text_span, surrogate_query]
+        start = time.monotonic()
         query = [d[0] for d in surrogate_queries]
         text_spans = [d[1] for d in surrogate_queries]
         surrogate_queries = [d[2] for d in surrogate_queries]
@@ -86,20 +97,6 @@ class MemoAugmenter(Augmenter):
         for i, retrieval_query in enumerate(retrieval_queries):
             retrieval_queries[i].append(query[i])
         return [[q, r] for q, r in zip(query, retrieval_queries)]
-    
-    @ragoo.make
-    def format_retrieved_results(self, topk):
-        # return queries, scores_list, indices_list
-        queries = [t[0] for t in topk]
-        topk_scores_list = [t[1] for t in topk]
-        topk_indices_list = [t[2] for t in topk]
-        results = []
-        for topk_scores, topk_indices in zip(topk_scores_list, topk_indices_list):
-            topk_indices = list(chain(*[topk_index.tolist() for topk_index in topk_indices]))
-            topk_indices = sorted(set([x for x in topk_indices if x > -1]))
-            results.append(["\n\n".join(self.retrieval_corpus[i].strip()) for i in topk_indices])
-        return [[q, k] for q, k in zip(queries, results)]
-
 
 class Model(Generator):
     def __init__(
@@ -123,14 +120,7 @@ class Model(Generator):
         )
         # make device
         device = f"cuda:{device}" if device else None
-        self.set_init_params(
-            model_name_or_path=model_name_or_path,
-            cache_dir=cache_dir,
-            access_token=access_token,
-            beacon_ratio=beacon_ratio,
-            load_in_4bit=load_in_4bit,
-            enable_flash_attn=enable_flash_attn
-        )
+
         if torch.cuda.is_available() and device is None:
             device = torch.device("cuda")
         elif device is None:
@@ -201,7 +191,6 @@ class Model(Generator):
         if self.tokenizer.pad_token is None:
             self.tokenizer.pad_token = self.tokenizer.eos_token
 
-    @ragoo.make
     def ids2text(
         self,
         inputs,
@@ -220,7 +209,6 @@ class Model(Generator):
 
         return decoded_output
 
-    @ragoo.make
     def template2ids(
         self,
         templates: List, 
@@ -263,10 +251,10 @@ class Model(Generator):
         ).eval()
 
 
+    @ragoo.make
     def generate(
         self, 
         prompts: Union[str, List[str]], 
-        batch_size: int = 1, 
         max_new_tokens: int = 256,
         temperature: float = None,
         top_p: float = None,
@@ -274,6 +262,7 @@ class Model(Generator):
         repetition_penalty:float=1.0
     ) -> Union[str, List[str]]:
 
+        start = time.monotonic()
         if isinstance(prompts, str):
             prompts = [prompts]
 
@@ -290,7 +279,16 @@ class Model(Generator):
             inputs.append([{"role": "user", "content": prompt}])
         inputs = self.template2ids(inputs)
         outputs = self.ids2text(inputs, **generation_kwargs)
-        return outputs
+        
+        print(f"----- Model.generate() -----")
+        print(f"batch size: {len(prompts)}")
+        print(f"Model.generate() took {time.monotonic() - start} seconds")
+        
+        inputs_ids = inputs['input_ids']
+        total_prompt_tokens = sum([inputs_ids[i].numel() for i in range(inputs_ids.size(0))])
+        total_completion_tokens = sum([len(self.tokenizer.encode(o)) for o in outputs])
+        
+        return [(output, ResponseMetadata(prompt_tokens=total_prompt_tokens, completion_tokens=total_completion_tokens).__dict__) for output in outputs]
 
 
 class Memory(Model):
@@ -324,7 +322,7 @@ class Memory(Model):
         context_inputs = self.template2ids([[
             {"role": "user", "content": self.prompts["context"].format(context=context)},
             {"role": "assistant", "content": "I have read the article. Please provide your question."}
-        ]]).data.get()
+        ]]).data
 
         # self.minference_patch()
         self.memory = DynamicCache()
@@ -353,8 +351,11 @@ class Memory(Model):
         query,
         max_new_tokens=128,
     ) -> str:
-        # return self.generate(self.prompts["span"], query, max_new_tokens=max_new_tokens)[0]
-        text_spans = self.generate(self.prompts["span"], query, max_new_tokens=max_new_tokens).get()
+        start = time.monotonic()
+        text_spans = self.generate(self.prompts["span"], query, max_new_tokens=max_new_tokens)
+        print(f"----- Memory.recall() -----")
+        print(f"batch size: {len(query)}")
+        print(f"Memory.recall() took {time.monotonic() - start} seconds")
         return [[q, t] for q, t in zip(query, text_spans)]
 
     @ragoo.make
@@ -363,9 +364,13 @@ class Memory(Model):
         query,
         max_new_tokens=128,
     ) -> str:
+        start = time.monotonic()
         query = [d[0] for d in query]
         text_spans = [d[1] for d in query]
-        surrogate_queries = self.generate(self.prompts["sur"], query, max_new_tokens=max_new_tokens).get()
+        surrogate_queries = self.generate(self.prompts["sur"], query, max_new_tokens=max_new_tokens)
+        print(f"----- Memory.rewrite() -----")
+        print(f"batch size: {len(query)}")
+        print(f"Memory.rewrite() took {time.monotonic() - start} seconds")
         return [[q, t, s] for q, t, s in zip(query, text_spans, surrogate_queries)]
 
     def summarize(
@@ -387,8 +392,8 @@ class Memory(Model):
         temperature: float = None,
         top_p: float = None,
         do_sample: bool = False,
-        # with_cache: bool = True
-        with_cache: bool = False
+        with_cache: bool = True
+        # with_cache: bool = False
     ) -> List[str]:
         if not self.memory:
             raise ValueError("Memory is not initialized. Please ensure that memory has been formed before using generate.")
@@ -427,14 +432,12 @@ class Memory(Model):
                 sample_inputs = self.merge_inputs(self.context_inputs, sample_inputs)
             
             response = self.ids2text(sample_inputs, **generation_kwargs)
-            # outputs.extend(response)
             if self.memo_type == "longllm" and with_cache:
                 del generation_kwargs["past_key_values"]
                 torch.cuda.empty_cache()
         # return outputs
         return response
     
-    @ragoo.make
     def merge_inputs(self, inputs1: BatchEncoding, inputs2: BatchEncoding) -> BatchEncoding:
         i1 = inputs1['input_ids'].repeat(inputs2['input_ids'].size(0), 1)
         merged_input_ids = torch.cat((i1, inputs2['input_ids']), dim=1)
@@ -531,7 +534,7 @@ class MemoRAG:
         # reset_each_call: bool = False,
         use_memory_answer: bool = False
     ):
-        assert self.gen_model is not None
+        # assert self.gen_model is not None
         
         # if reset_each_call:
         #     self.mem_model.reset()
@@ -556,50 +559,52 @@ class MemoRAG:
         
         topk = self.retriever.search(queries=retrieval_query) # return queries, scores_list, indices_list
         
-        knowledge = self.retriever.format_retrieved_results(topk).get() # return [query, knowledge]
+        prompts = self.retriever.format_retrieved_results(topk) # return [query, knowledge]
         
-        result = self._generate_response("qa_gen", knowledge, max_new_tokens)
-        return result
-
-    @ragoo.make
-    def _prepare_retrieval_query(self, query, text_spans, surrogate_queries):
-        retrieval_queries = []
-        for text_span, surrogate_query in zip(text_spans, surrogate_queries):
-            retrieval_query = text_span.split("\n") + surrogate_query.split("\n")
-            retrieval_query = [q for q in retrieval_query if len(q.split()) > 3]
-            retrieval_queries.append(retrieval_query)
-        potential_answers = None
-        # if use_memory_answer:
-        #     print("Using memory answer...")
-        #     potential_answers = self.mem_model.answer(query)
-        #     for i, retrieval_query in enumerate(retrieval_queries):
-        #         retrieval_queries[i].append(potential_answers[i])
-        for i, retrieval_query in enumerate(retrieval_queries):
-            retrieval_queries[i].append(query[i])
-        return retrieval_queries, potential_answers
-
-    def _retrieve(self, retrieval_query):
-        results = []
-        topk_scores_list, topk_indices_list = self.retriever.search(queries=retrieval_query).get()
-        for topk_scores, topk_indices in zip(topk_scores_list, topk_indices_list):
-            topk_indices = list(chain(*[topk_index.tolist() for topk_index in topk_indices]))
-            topk_indices = sorted(set([x for x in topk_indices if x > -1]))
-            results.append([self.retrieval_corpus[i].strip() for i in topk_indices])
-        # return [self.retrieval_corpus[i].strip() for i in topk_indices]
-        return results
-
-    def _generate_response(self, task_key: str, knowledge: str, max_new_tokens: int):
-        # get return [query, knowledge]
-        query = [d[0] for d in knowledge]
-        knowledge = [d[1] for d in knowledge]
-        prompts = []
-        for q, k in zip(query, knowledge):
-            prompt = self.prompts[task_key].format(input=q, context=k) if q else self.prompts[task_key].format(context=k)
-            prompts.append(prompt)
-        
-            # `longllm` stores/restores memory by past_key_values, user can control it by `with_cache`
-        # output = self.gen_model.generate(prompts, max_new_tokens=max_new_tokens, with_cache=False)
         output = self.gen_model.generate(prompts, max_new_tokens=max_new_tokens)
-
-        torch.cuda.empty_cache() 
+        
+        # result = self._generate_response("qa_gen", knowledge, max_new_tokens)
         return output
+
+    # @ragoo.make
+    # def _prepare_retrieval_query(self, query, text_spans, surrogate_queries):
+    #     retrieval_queries = []
+    #     for text_span, surrogate_query in zip(text_spans, surrogate_queries):
+    #         retrieval_query = text_span.split("\n") + surrogate_query.split("\n")
+    #         retrieval_query = [q for q in retrieval_query if len(q.split()) > 3]
+    #         retrieval_queries.append(retrieval_query)
+    #     potential_answers = None
+    #     # if use_memory_answer:
+    #     #     print("Using memory answer...")
+    #     #     potential_answers = self.mem_model.answer(query)
+    #     #     for i, retrieval_query in enumerate(retrieval_queries):
+    #     #         retrieval_queries[i].append(potential_answers[i])
+    #     for i, retrieval_query in enumerate(retrieval_queries):
+    #         retrieval_queries[i].append(query[i])
+    #     return retrieval_queries, potential_answers
+
+    # def _retrieve(self, retrieval_query):
+    #     results = []
+    #     topk_scores_list, topk_indices_list = self.retriever.search(queries=retrieval_query).get()
+    #     for topk_scores, topk_indices in zip(topk_scores_list, topk_indices_list):
+    #         topk_indices = list(chain(*[topk_index.tolist() for topk_index in topk_indices]))
+    #         topk_indices = sorted(set([x for x in topk_indices if x > -1]))
+    #         results.append([self.retrieval_corpus[i].strip() for i in topk_indices])
+    #     # return [self.retrieval_corpus[i].strip() for i in topk_indices]
+    #     return results
+
+    # def _generate_response(self, task_key: str, knowledge: str, max_new_tokens: int):
+    #     # get return [query, knowledge]
+    #     query = [d[0] for d in knowledge]
+    #     knowledge = [d[1] for d in knowledge]
+    #     prompts = []
+    #     for q, k in zip(query, knowledge):
+    #         prompt = self.prompts[task_key].format(input=q, context=k) if q else self.prompts[task_key].format(context=k)
+    #         prompts.append(prompt)
+        
+    #         # `longllm` stores/restores memory by past_key_values, user can control it by `with_cache`
+    #     # output = self.gen_model.generate(prompts, max_new_tokens=max_new_tokens, with_cache=False)
+    #     output = self.gen_model.generate(prompts, max_new_tokens=max_new_tokens)
+
+    #     torch.cuda.empty_cache() 
+    #     return output

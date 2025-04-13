@@ -2,6 +2,7 @@ import json
 import os
 import pickle
 from collections import defaultdict
+import time
 import re
 import sys
 import igraph as ig
@@ -15,6 +16,8 @@ sys.path.append(workspace_dir)
 
 import ragoo
 from ragoo import Augmenter, VLLM
+from ragoo.utils import ResponseMetadata
+
 from algorithms.hipporag.baseline.contriever import ContrieverEmbedder
 from algorithms.hipporag.baseline import prompts
 
@@ -29,7 +32,8 @@ class HippoRAGAugmenter(Augmenter):
     def generate_entity_extraction_prompt(self, batch):
         results = []
         for entry in batch:
-            query = entry.get("args", [])[0]
+            # query = entry.get("args", [])[0]
+            query = entry
             prompt = (
                 self.entity_extraction_instruction
                 + prompts.query_prompt_template.format(query)
@@ -39,6 +43,7 @@ class HippoRAGAugmenter(Augmenter):
 
     @ragoo.make
     def process_entity_extraction_response(self, batch):
+        start = time.monotonic()
         def extract_json_dict(text):
             pattern = r"\{(?:[^{}]|(?:\{(?:[^{}]|(?:\{[^{}]*\})*)*\})*)*\}"
             match = re.search(pattern, text)
@@ -54,25 +59,31 @@ class HippoRAGAugmenter(Augmenter):
 
         results = []
         for entry in batch:
-            text = entry.get("args", [])[0]
-            if isinstance(text, RequestOutput):
-                print(f"Text: {text}")
-                text = text.outputs[0].text
+            text = entry
+            # text = entry.get("args", [])[0]
+            # if isinstance(text, RequestOutput):
+            #     # print(f"Text: {text}")
+            #     text = text.outputs[0].text
             json_dict = extract_json_dict(text)
-            named_entities = json_dict.get("named_entities", [])
+            if json_dict is None or json_dict == "":
+                named_entities = []
+            else:
+                named_entities = json_dict.get("named_entities", [])
             results.append(named_entities)
         return results
 
     @ragoo.make
-    def generate_prompt(self, batch):
+    def generate_prompt(self, batch, query):
         results = []
-        for entry in batch:
-            passages = entry.get("args", [])[0]
-            query = entry.get("args", [])[1]
+        assert(len(batch) == len(query))
+        for entry, q in zip(batch, query):
+            # passages = entry.get("args", [])[0]
+            passages = entry
+            # query = entry.get("args", [])[1]
             user_prompt = ""
             for passage in passages:
                 user_prompt += f"Wikipedia Title: {passage}\n\n"
-            user_prompt += "Question: " + query + "\nThought: "
+            user_prompt += "Question: " + q + "\nThought: "
             full_prompt = f"{self.generation_instruction}\n\n{user_prompt}"
             results.append(full_prompt)
 
@@ -90,7 +101,73 @@ class HippoRAGGenerator(VLLM):
             max_tokens=300,
             stop=["\n\n"],
         )
-        return super().generate(prompts, sampling_params=sampling_params).get()
+        start = time.monotonic()
+        results = super().generate(prompts, sampling_params=sampling_params).get()
+        results = [r.outputs[0].text for r in results]
+        return results
+    
+    @ragoo.make
+    def generate(
+        self,
+        *args,
+        **kwargs,
+    ):
+        """
+        Generate text from the vLLM model. All params forwarded to vllm.LLM.generate.
+        """
+        output = self.llm.generate(*args, use_tqdm=False, **kwargs)
+        if isinstance(output, RequestOutput):
+            completion_text = output.outputs[0].text
+            total_completion_tokens = len(output.outputs[0].token_ids)
+            total_prompt_tokens = len(output.prompt_token_ids)
+            return [(completion_text, ResponseMetadata(prompt_tokens=total_prompt_tokens, completion_tokens=total_completion_tokens).__dict__)]
+        
+        total_prompt_tokens = 0
+        total_completion_tokens = 0
+        completions = []
+        for response in output:
+            completions.append(response.outputs[0].text)
+            total_completion_tokens += len(response.outputs[0].token_ids)
+            total_prompt_tokens += len(response.prompt_token_ids)
+        return [(c, ResponseMetadata(prompt_tokens=total_prompt_tokens, completion_tokens=total_completion_tokens).__dict__) for c in completions]
+
+
+class HippoRAGWrapper:
+    def __init__(
+        self,
+    ):
+        self.reranker = HippoRAG()
+        self.augmenter = HippoRAGAugmenter()
+        self.generator = HippoRAGGenerator(model="meta-llama/Meta-Llama-3-8B-Instruct", enforce_eager=True)
+        
+        
+    def __call__(self, query: str):
+        prompts = self.augmenter.generate_entity_extraction_prompt([{"args": [query]}])
+        query_ner_list = self.generator.extract_entities(prompts).get()
+        processed_ner_list = self.augmenter.process_entity_extraction_response(
+            [{"args": [query_ner_list[0]]}]
+        ).get()
+        retrieved_passages = self.reranker.rank_docs([{"args": processed_ner_list}]).get()
+        prompt = self.augmenter.generate_prompt(
+            [{"args": [retrieved_passages, query]}]
+        ).get()
+        response = self.generator.generate(prompt).get()[0]
+        if isinstance(response, RequestOutput):
+            response = response.outputs[0].text
+        return response
+    
+    def ragoo_call(self, query):
+        prompts = self.augmenter.generate_entity_extraction_prompt(query)
+        query_ner_list = self.generator.extract_entities(prompts)
+        processed_ner_list = self.augmenter.process_entity_extraction_response(
+            query_ner_list
+        )
+        retrieved_passages = self.reranker.rank_docs(processed_ner_list)
+        prompt = self.augmenter.generate_prompt(retrieved_passages, query)
+        response = self.generator.generate(prompt)
+        return response
+        
+        
 
 
 class HippoRAG:
@@ -106,8 +183,8 @@ class HippoRAG:
             self.phrases.tolist()
         )
 
-        self.augmenter = HippoRAGAugmenter()
-        self.generator = HippoRAGGenerator(model="meta-llama/Meta-Llama-3-8B-Instruct")
+        # self.augmenter = HippoRAGAugmenter()
+        # self.generator = HippoRAGGenerator(model="meta-llama/Meta-Llama-3-8B-Instruct", enforce_eager=True)
 
     def get_class_path(self):
         return os.path.join(curr_dir, "hipporag")
@@ -204,6 +281,7 @@ class HippoRAG:
         Given a user query, find top_k relevant docs. Done by performing NER on the query, linking to the best phrase(s), and running PPR.
         """
 
+        start = time.monotonic()
         def min_max_normalize(vector: np.ndarray):
             mn, mx = vector.min(), vector.max()
             return (vector - mn) / (mx - mn) if mx - mn >= 1e-12 else vector
@@ -211,7 +289,8 @@ class HippoRAG:
         results = []
         top_k = 5
         for entry in batch:
-            query_ner_list = entry.get("args", [])[0]
+            # query_ner_list = entry.get("args", [])[0]
+            query_ner_list = entry
             if len(query_ner_list) > 0:
                 all_phrase_weights = self.link_node_by_dpr(query_ner_list)
                 ppr_phrase_probs = self.run_personalized_pagerank(all_phrase_weights)
@@ -260,21 +339,17 @@ class HippoRAG:
 
     def __call__(self, query: str):
         prompts = self.augmenter.generate_entity_extraction_prompt([{"args": [query]}])
-        print(f"Prompts: {prompts}")
         query_ner_list = self.generator.extract_entities(prompts).get()
         processed_ner_list = self.augmenter.process_entity_extraction_response(
             [{"args": [query_ner_list[0]]}]
         ).get()
-        print(f"Extracted Entities: {processed_ner_list}")
         retrieved_passages = self.rank_docs([{"args": processed_ner_list}]).get()
         prompt = self.augmenter.generate_prompt(
             [{"args": [retrieved_passages, query]}]
         ).get()
-        print(f"Prompt: {prompt}")
         response = self.generator.generate(prompt).get()[0]
         if isinstance(response, RequestOutput):
             response = response.outputs[0].text
-        print(f"Response: {response}")
         return response
 
     def ragoo_call(self, query):

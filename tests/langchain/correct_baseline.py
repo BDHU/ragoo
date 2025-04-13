@@ -1,5 +1,5 @@
 from typing import List
-
+import time
 from typing_extensions import TypedDict
 
 from langchain_community.tools.tavily_search import TavilySearchResults
@@ -13,6 +13,9 @@ from langchain_ollama import OllamaEmbeddings
 
 from langchain_community.tools import DuckDuckGoSearchResults
 from langchain_community.utilities import BingSearchAPIWrapper
+
+from transformers import AutoTokenizer
+tokenizer = AutoTokenizer.from_pretrained("meta-llama/Llama-3.2-3B-Instruct")
 
 
 urls = [
@@ -57,10 +60,11 @@ class GradeDocuments(BaseModel):
 
 
 # LLM with function call
-inference_server_url = "http://localhost:8000/v1"
+inference_server_url = "http://mew0:8000/v1"
 llm = ChatOpenAI(model="meta-llama/Llama-3.2-3B-Instruct",
                  openai_api_key="EMPTY",
                  openai_api_base=inference_server_url,
+                 max_tokens=512,
                  temperature=0)
 structured_llm_grader = llm.with_structured_output(GradeDocuments)
 
@@ -91,20 +95,22 @@ from langchain_core.output_parsers import StrOutputParser
 prompt = hub.pull("rlm/rag-prompt")
 
 # LLM
-inference_server_url = "http://localhost:8000/v1"
+inference_server_url = "http://mew1:8001/v1"
 llm = ChatOpenAI(model="meta-llama/Llama-3.2-3B-Instruct",
                  openai_api_key="EMPTY",
                  openai_api_base=inference_server_url,
+                 max_tokens=512,
                  temperature=0)
 
 
 
 # Chain
 rag_chain = prompt | llm | StrOutputParser()
-inference_server_url = "http://localhost:8000/v1"
+inference_server_url = "http://mew1:8002/v1"
 llm = ChatOpenAI(model="meta-llama/Llama-3.2-3B-Instruct",
                  openai_api_key="EMPTY",
                  openai_api_base=inference_server_url,
+                 max_tokens=512,
                  temperature=0)
 
 # Prompt
@@ -159,11 +165,13 @@ def retrieve(state):
     Returns:
         state (dict): New key added to state, documents, that contains retrieved documents
     """
-    # print("---RETRIEVE---")
+    start = time.monotonic()
     question = state["question"]
 
     # Retrieval
+    
     documents = retriever.invoke(question)
+    print(f"Retrieval time: {time.monotonic() - start:.2f} seconds")
     return {"documents": documents, "question": question}
 
 
@@ -177,12 +185,14 @@ def generate(state):
     Returns:
         state (dict): New key added to state, generation, that contains LLM generation
     """
-    # print("---GENERATE---")
+    start = time.monotonic()
     question = state["question"]
     documents = state["documents"]
 
     # RAG generation
     generation = rag_chain.invoke({"context": documents, "question": question})
+    print("results ------------------")
+    print(f"Generation time: {time.monotonic() - start:.2f} seconds")
     return {"documents": documents, "question": question, "generation": generation}
 
 
@@ -197,25 +207,31 @@ def grade_documents(state):
         state (dict): Updates documents key with only filtered relevant documents
     """
 
-    # print("---CHECK DOCUMENT RELEVANCE TO QUESTION---")
     question = state["question"]
     documents = state["documents"]
 
+    start = time.monotonic()
     # Score each doc
     filtered_docs = []
     web_search = "No"
     for d in documents:
-        score = retrieval_grader.invoke(
-            {"question": question, "document": d.page_content}
-        )
-        grade = score.binary_score
-        if grade == "yes":
-            # print("---GRADE: DOCUMENT RELEVANT---")
-            filtered_docs.append(d)
-        else:
-            # print("---GRADE: DOCUMENT NOT RELEVANT---")
-            web_search = "Yes"
+        try:
+            score = retrieval_grader.invoke(
+                {"question": question, "document": d.page_content}
+            )
+            grade = score.binary_score
+            if grade == "yes":
+                # print("---GRADE: DOCUMENT RELEVANT---")
+                filtered_docs.append(d)
+            else:
+                # print("---GRADE: DOCUMENT NOT RELEVANT---")
+                web_search = "Yes"
+                continue
+        except Exception as e:
+            print(e)
             continue
+        
+    print(f"Grading time: {time.monotonic() - start:.2f} seconds")
     return {"documents": filtered_docs, "question": question, "web_search": web_search}
 
 
@@ -230,12 +246,13 @@ def transform_query(state):
         state (dict): Updates question key with a re-phrased question
     """
 
-    # print("---TRANSFORM QUERY---")
     question = state["question"]
     documents = state["documents"]
 
+    start = time.monotonic()
     # Re-write question
     better_question = question_rewriter.invoke({"question": question})
+    print(f"Re-write time: {time.monotonic() - start:.2f} seconds")
     return {"documents": documents, "question": better_question}
 
 
@@ -249,17 +266,22 @@ def web_search(state):
     Returns:
         state (dict): Updates documents key with appended web results
     """
+    
+    start = time.monotonic()
 
-    # print("---WEB SEARCH---")
     question = state["question"]
     documents = state["documents"]
 
-    # docs = web_search_tool.invoke(question)
-    # # web_results = '\n'.join("bogus text")
-    # web_results = "\n".join([d["snippet"] for d in docs])
-    # web_results = Document(page_content=web_results)
-    web_results = Document(page_content="this is just a test")
+    try:
+        docs = web_search_tool.invoke(question)
+        # # web_results = '\n'.join("bogus text")
+        web_results = "\n".join([d["snippet"] for d in docs])
+    except Exception as e:
+        web_results = '\n'.join("bogus text")
+    web_results = Document(page_content=web_results)
+    # web_results = Document(page_content="this is just a test")
     documents.append(web_results)
+    print(f"Web search time: {time.monotonic() - start:.2f} seconds")
 
     return {"documents": documents, "question": question}
 
@@ -276,7 +298,6 @@ def decide_to_generate(state):
         str: Binary decision for next node to call
     """
 
-    # print("---ASSESS GRADED DOCUMENTS---")
     state["question"]
     web_search = state["web_search"]
     state["documents"]
@@ -290,7 +311,6 @@ def decide_to_generate(state):
         return "transform_query"
     else:
         # We have relevant documents, so generate answer
-        # print("---DECISION: GENERATE---")
         return "generate"
 
 ### Edges
@@ -355,31 +375,69 @@ class LangchainLoader(DataLoader):
 def get_tokens_per_sec(tokens, time):
     return tokens / time
 
+import asyncio
 from transformers import AutoTokenizer
 tokenizer = AutoTokenizer.from_pretrained("meta-llama/Llama-3.2-3B-Instruct")
-dataloader = LangchainLoader(dataset_name="lmsys/lmsys-chat-1m", split="train[:2000]", trust_remote_code=True, default_batch=1)
+dataloader = LangchainLoader(dataset_name="lmsys/lmsys-chat-1m", split="train[:70000]", trust_remote_code=True, default_batch=1)
+dataloader.set_interval(1)
+dataloader.set_batch_size(16)
 
-trial = 10
-batch_sizes = [1, 2, 4, 8, 16, 32, 64, 128]
-for batch_size in batch_sizes:
-    dataloader.set_batch_size(new_batch_size=batch_size)
+
+start = time.monotonic()
+def run_tasks():
     collect_generations = []
-    total_tokens_per_sec = []
-    for i in range(trial):
-        batch = next(dataloader)
+    total_completed_tokens = 0
+    for b_id, batch in enumerate(dataloader):
+        # query = batch[0]
+        # collect_generations = []
+        results = app.batch(batch)
+        # for query in batch:
+        #     print(query)
+        #     # output = app.batch(query)
+        #     output = app.invoke(query)
+        #     total_completed_tokens += len(tokenizer(output['generation']).get('input_ids'))
+        #     collect_generations.append(output)
+        # if b_id >= 15:
+        #     break
+        for out in results:
+            total_completed_tokens += len(tokenizer(out['generation']).get('input_ids'))
+        if b_id >= 20:
+            break
+    return collect_generations, total_completed_tokens
+
+results, total_completed_tokens = run_tasks()
+print(results)
+end = time.monotonic()
+print(f"Total time: {end - start:.2f} seconds")
+print(f"Tokens per second: {total_completed_tokens / (end - start):.2f}")
+print(f"Seconds per token: {(end - start) / total_completed_tokens:.2f}")
+
+# trial = 1
+# batch_sizes = [1, 2, 4, 8, 16, 32, 64, 128]
+# for batch_size in batch_sizes:
+#     dataloader.set_batch_size(new_batch_size=batch_size)
+#     collect_generations = []
+#     total_tokens_per_sec = []
+#     for i in range(trial):
+#         batch = next(dataloader)
         
-        batch_time_start = time.time()
-        output = app.batch(batch)
-        for o in output:
-            collect_generations.append(o['generation'])
-        batch_time_end = time.time()
-        batch_time = batch_time_end - batch_time_start
-        with ThreadPoolExecutor() as executor:
-            tokens = list(executor.map(tokenizer.tokenize, collect_generations))
-        num_tokens = sum([len(t) for t in tokens])
-        tokens_per_sec = get_tokens_per_sec(num_tokens, batch_time)
-        total_tokens_per_sec.append(tokens_per_sec)
-    collect_generations = []
-    print("----------------------------")
-    print(f"Batch size: {batch_size}")
-    print(f"Tokens per second: {tokens_per_sec:.2f}")
+#         batch_time_start = time.time()
+#         for b in batch:
+#             output = app.invoke(b)
+#             for o in output:
+#                 collect_generations.append(o['generation'])
+#         # output = app.batch(batch)
+#         # for o in output:
+#         #     collect_generations.append(o['generation'])
+#         batch_time_end = time.time()
+#         batch_time = batch_time_end - batch_time_start
+#         with ThreadPoolExecutor() as executor:
+#             tokens = list(executor.map(tokenizer.tokenize, collect_generations))
+#         num_tokens = sum([len(t) for t in tokens])
+#         tokens_per_sec = get_tokens_per_sec(num_tokens, batch_time)
+#         total_tokens_per_sec.append(tokens_per_sec)
+#         print(f"Batch size: {batch_size}, Tokens per second: {tokens_per_sec:.2f}")
+#     collect_generations = []
+#     print("----------------------------")
+#     print(f"Batch size: {batch_size}")
+#     print(f"Tokens per second: {tokens_per_sec:.2f}")

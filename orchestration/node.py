@@ -20,8 +20,8 @@ if project_root not in sys.path:
 import logging
 
 output_dir = os.environ["WORKSPACE_DIR"]
-node_id = os.environ["NODE_ID"]
-NODE_LOG_FILENAME = f"{output_dir}/log/node{node_id}.log"
+NODE_ID = os.environ["NODE_ID"]
+NODE_LOG_FILENAME = f"{output_dir}/log/node{NODE_ID}.log"
 os.makedirs(os.path.dirname(f"{output_dir}/log/"), exist_ok=True)
 if os.path.exists(NODE_LOG_FILENAME):
     os.remove(NODE_LOG_FILENAME)
@@ -259,7 +259,7 @@ class Node:
             f"[NODE {self.server_address}]: Initializing component {RAGComponent}"
         )
         try:
-            logging.info(f"[NODE {self.server_address}]: original RAG component: {RAGComponent} has type: {type(RAGComponent)} with kwargs: {parameters['calling_class_init_params']}")
+            logging.info(f"[NODE {self.server_address}]: original RAG component: {RAGComponent} has type: {type(RAGComponent)}")
             if issubclass(RAGComponent, LangchainChatOpenAI):
                 logging.info(f"[NODE {self.server_address}]: Change ports here to {self.vllm_port}")
                 logging.info(f"[NODE {self.server_address}]: kwargs: {parameters['calling_class_init_params']}")
@@ -347,15 +347,23 @@ class Node:
         logging.info(
             f"[NODE {self.server_address} ({self.rag_component})]: Processing batched request for function '{func_name}' with {len(batched_requests.batched_ids)} requests."
         )
-        if inspect.ismethod(func):
-            response = func(*args, **kwargs)
-        else:
-            response = func(self.rag_component, *args, **kwargs)
+        
+        # TODO: for now, just extract a single kwargs
+        kwargs = {k: v[0] for k, v in kwargs.items()}
+
+        try:
+            if inspect.ismethod(func):
+                response = func(*args, **kwargs)
+            else:
+                response = func(self.rag_component, *args, **kwargs)
+        except Exception as e:
+            logging.exception(
+                f"[NODE {self.server_address} ({self.rag_component})]: Failed to process batched request: {e}"
+            )
         end = time.monotonic()
         logging.info(
             f"[NODE {self.server_address} ({self.rag_component})]: Finished processing batched request for function '{func_name}'."
         )
-        end = time.monotonic()
 
         if isinstance(response, CallNode):
             response = response.get()
@@ -387,7 +395,12 @@ class Node:
             unpacked_outputs = unpack_batch(response)
             for i, response_payload in enumerate(unpacked_outputs):
                 logging.info(f"[NODE {self.server_address} ({self.rag_component})]: Sending response for request ID: {i}")
-                stub.RecvResponse(scheduler_pb2.Request(payload=response_payload))
+                try:
+                    stub.RecvResponse(scheduler_pb2.Request(payload=response_payload))
+                except Exception as e:
+                    logging.exception(
+                        f"[NODE {self.server_address} ({self.rag_component})]: Failed to send response for request ID: {i}. Error: {e}"
+                    )
         logging.info(
             f"[NODE {self.server_address} ({self.rag_component})]: Finished sending all unpacked results."
         )
