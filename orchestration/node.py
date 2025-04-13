@@ -1,6 +1,7 @@
 import json
 import time
 import grpc
+import heapq
 import sys
 import os
 import importlib
@@ -36,6 +37,8 @@ from ragoo.core.graph import CallNode
 from ragoo.rag.langchain.llms.chat_models import LangchainChatOpenAI
 
 
+ENFORCE_SLO = True
+
 class BatchedRequests:
     """
     BatchedRequests is a simple container to hold the batched request information.
@@ -56,9 +59,45 @@ class BatchedRequests:
         self.batched_args = batched_args
         self.batched_kwargs = batched_kwargs
 
+class RequestsQueue:
+    def __init__(
+        self,
+        enforce_slo: bool = ENFORCE_SLO,
+    ):
+        self.enforce_slo = enforce_slo
+        if enforce_slo:
+            self.queue = []
+        else:
+            self.queue = Queue()
+
+    def put(self, request):
+        try:
+            if self.enforce_slo:
+                req_estimated_time_left = json.loads(request).get("estimated_time_left", 0)
+                heapq.heappush(self.queue, (req_estimated_time_left, request))
+            else:
+                self.queue.put(request)
+        except Exception as e:
+            logging.exception(f"Failed to put request in queue: {e}")
+
+    def get(self):
+        try:
+            if self.enforce_slo:
+                return heapq.heappop(self.queue)[1]
+            else:
+                return self.queue.get()
+        except Exception as e:
+            logging.exception(f"Failed to get request from queue: {e}")
+
+    def empty(self):
+        if self.enforce_slo:
+            return len(self.queue) <= 0
+        else:
+            return self.queue.empty()
+
 class NodeFront(node_pb2_grpc.NodeServicer):
     def __init__(self):
-        self.request_queue = Queue()
+        self.request_queue = RequestsQueue()
 
     def RecvRequest(self, request, context):
         self.request_queue.put(request.payload)
@@ -94,11 +133,13 @@ class NodeFront(node_pb2_grpc.NodeServicer):
                     req = self.request_queue.get()
                     num_requests += 1
                     req = json.loads(req)  # Decode the JSON payload to a dict
-                    func_name = req.get('func_name', None)
-                    if func_name is None:
+                    try:
+                        func_name = req.get('func_name', None)
+                    except KeyError:
                         raise ValueError(
                             f"Received a request without a 'func_name'. This should not happen. Payload: {req}"
                         )
+
                     if func_name not in requests_q:
                         requests_q[func_name] = []
                     requests_q[func_name].append(req)
