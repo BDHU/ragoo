@@ -30,3 +30,4 @@ scipy
 datasets
 gurobipy
 python-igraph
+scikit-learn

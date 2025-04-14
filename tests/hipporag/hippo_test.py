@@ -47,7 +47,7 @@ for batch_size in batch_sizes:
             batch_results.append(r)
         end = time.monotonic()
         for r in batch_results:
-            total_completion_tokens += r[1].get('completion_tokens')
+            total_completion_tokens += r[1].get("completion_tokens")
         elapsed = end - start
         total_time += elapsed
 

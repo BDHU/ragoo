@@ -106,7 +106,7 @@ if __name__ == "__main__":
         trust_remote_code=True,
         default_batch=1,
     )
-    
+
     dataloader.set_interval(1)
     dataloader.set_batch_size(32)
 
@@ -136,10 +136,6 @@ if __name__ == "__main__":
     # print("Batch sizes:", batch_sizes)
     # print("Average batch times:", [avg_batch_times[size] for size in batch_sizes])
 
-
-
-
-
     query_index = 0
     request_ids = []
     experiment_start_time = time.monotonic()
@@ -153,10 +149,10 @@ if __name__ == "__main__":
             send_time = time.monotonic()  # Record the time the request was sent
             print(f"Sent query: {query} at time: {send_time}")
         # _, batch_time = _wait_for_batch_completion(stub, request_ids)
-        
+
         if b_id >= 5:
             break
-    
+
     _, batch_time = _wait_for_batch_completion(stub, request_ids)
     print(f"Experiment took {time.monotonic() - experiment_start_time:.2f}s")
     # get number of tokens
