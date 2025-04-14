@@ -1,5 +1,5 @@
 from typing import List
-
+import time
 from typing_extensions import TypedDict
 
 from langchain_community.tools.tavily_search import TavilySearchResults
@@ -57,10 +57,11 @@ class GradeDocuments(BaseModel):
 
 
 # LLM with function call
-inference_server_url = "http://mew0:8000/v1"
+inference_server_url = "http://mew1:8002/v1"
 llm = ChatOpenAI(model="meta-llama/Llama-3.2-3B-Instruct",
                  openai_api_key="EMPTY",
                  openai_api_base=inference_server_url,
+                 max_tokens=512,
                  temperature=0)
 structured_llm_grader = llm.with_structured_output(GradeDocuments)
 
@@ -95,16 +96,18 @@ inference_server_url = "http://mew1:8000/v1"
 llm = ChatOpenAI(model="meta-llama/Llama-3.2-3B-Instruct",
                  openai_api_key="EMPTY",
                  openai_api_base=inference_server_url,
+                 max_tokens=512,
                  temperature=0)
 
 
 
 # Chain
 rag_chain = prompt | llm | StrOutputParser()
-inference_server_url = "http://mew3:8000/v1"
+inference_server_url = "http://mew1:8001/v1"
 llm = ChatOpenAI(model="meta-llama/Llama-3.2-3B-Instruct",
                  openai_api_key="EMPTY",
                  openai_api_base=inference_server_url,
+                 max_tokens=512,
                  temperature=0)
 
 # Prompt
@@ -150,6 +153,7 @@ from langchain.schema import Document
 
 
 def retrieve(state):
+    start = time.monotonic()
     """
     Retrieve documents
 
@@ -164,6 +168,7 @@ def retrieve(state):
 
     # Retrieval
     documents = retriever.invoke(question)
+    print(f"Retrieval time: {time.monotonic() - start:.2f} seconds")
     return {"documents": documents, "question": question}
 
 
@@ -178,12 +183,14 @@ def generate(state):
         state (dict): New key added to state, generation, that contains LLM generation
     """
     # print("---GENERATE---")
+    start = time.monotonic()
     question = state["question"]
     documents = state["documents"]
 
     # RAG generation
     generation = rag_chain.invoke({"context": documents, "question": question})
     print("results ------------------")
+    print(f"Generation time: {time.monotonic() - start:.2f} seconds")
     # print(generation)
     return {"documents": documents, "question": question, "generation": generation}
 
@@ -200,6 +207,7 @@ def grade_documents(state):
     """
 
     # print("---CHECK DOCUMENT RELEVANCE TO QUESTION---")
+    start = time.monotonic()
     question = state["question"]
     documents = state["documents"]
 
@@ -207,17 +215,22 @@ def grade_documents(state):
     filtered_docs = []
     web_search = "No"
     for d in documents:
-        score = retrieval_grader.invoke(
-            {"question": question, "document": d.page_content}
-        )
-        grade = score.binary_score
-        if grade == "yes":
-            # print("---GRADE: DOCUMENT RELEVANT---")
-            filtered_docs.append(d)
-        else:
-            # print("---GRADE: DOCUMENT NOT RELEVANT---")
-            web_search = "Yes"
+        try:
+            score = retrieval_grader.invoke(
+                {"question": question, "document": d.page_content}
+            )
+            grade = score.binary_score
+            if grade == "yes":
+                # print("---GRADE: DOCUMENT RELEVANT---")
+                filtered_docs.append(d)
+            else:
+                # print("---GRADE: DOCUMENT NOT RELEVANT---")
+                web_search = "Yes"
+                continue
+        except Exception as e:
+            print(e)
             continue
+    print(f"Grading time: {time.monotonic() - start:.2f} seconds")
     return {"documents": filtered_docs, "question": question, "web_search": web_search}
 
 
@@ -235,13 +248,15 @@ def transform_query(state):
     # print("---TRANSFORM QUERY---")
     question = state["question"]
     documents = state["documents"]
-
+    start = time.monotonic()
     # Re-write question
     better_question = question_rewriter.invoke({"question": question})
+    print(f"Transform query time: {time.monotonic() - start:.2f} seconds")
     return {"documents": documents, "question": better_question}
 
 
 def web_search(state):
+    start = time.monotonic()
     """
     Web search based on the re-phrased question.
 
@@ -256,14 +271,17 @@ def web_search(state):
     question = state["question"]
     documents = state["documents"]
 
-    # docs = web_search_tool.invoke(question)
-    # # web_results = '\n'.join("bogus text")
-    # web_results = "\n".join([d["snippet"] for d in docs])
-    # web_results = Document(page_content=web_results)
-    web_results = Document(page_content="this is just a test")
+    try:
+        docs = web_search_tool.invoke(question)
+        # # web_results = '\n'.join("bogus text")
+        web_results = "\n".join([d["snippet"] for d in docs])
+        web_results = Document(page_content=web_results)
+    except Exception as e:
+        web_results = Document(page_content="this is just a test")
     documents.append(web_results)
-
+    print(f"Web search time: {time.monotonic() - start:.2f} seconds")
     return {"documents": documents, "question": question}
+
 
 
 
@@ -362,7 +380,7 @@ from transformers import AutoTokenizer
 tokenizer = AutoTokenizer.from_pretrained("meta-llama/Llama-3.2-3B-Instruct")
 dataloader = LangchainLoader(dataset_name="lmsys/lmsys-chat-1m", split="train[:70000]", trust_remote_code=True, default_batch=1)
 dataloader.set_interval(1)
-dataloader.set_batch_size(128)
+dataloader.set_batch_size(1)
 
 async def async_run(question, app):
     output = await app.ainvoke(question)
@@ -379,7 +397,7 @@ async def run_async_tasks():
             # output = app.batch(query)
             output = async_run(query, app)
             collect_generations.append(output)
-        if b_id >= 2:
+        if b_id >= 8:
             break
     results = await asyncio.gather(*collect_generations)
     return results

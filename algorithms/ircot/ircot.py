@@ -90,7 +90,6 @@ class IRCoTAugmenter(Augmenter):
 class GenChatOpenAI(LangchainChatOpenAI):
     def __init__(self, *args: Any, **kwargs: dict[str, Any]):
         super().__init__(*args, **kwargs)
-    
     @ragoo.make
     def generate(
         self,
@@ -102,7 +101,6 @@ class GenChatOpenAI(LangchainChatOpenAI):
         results = self.llm.batch(queries, *args, **kwargs)
         results = [(r.content, ResponseMetadata(prompt_tokens=r.usage_metadata.get('input_tokens'), completion_tokens=r.usage_metadata.get('output_tokens')).__dict__) for r in results]
         return results
-        
 class IRCoT:
     def __init__(self, path: str = "./chroma_db"):
         self.retriever = IRCoTRetriever(path=path)
@@ -139,7 +137,6 @@ class IRCoT:
             relevant_docs = self.retriever.query([current_thought]).get()
             if verbose:
                 print(f"\nRelevant docs: {relevant_docs}")
-    
             prompt = self.augmenter.generate_prompt(
                 relevant_docs, [query], [request_id]
             ).get()

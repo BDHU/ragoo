@@ -360,7 +360,6 @@ class Node:
             logging.exception(e)
 
     def batched_process(self, batched_requests):
-        start = time.monotonic()
         module = importlib.import_module(batched_requests.func_module)
         func_name = batched_requests.func_name
         func = getattr(module, func_name, None) or getattr(
@@ -375,6 +374,7 @@ class Node:
         # TODO: for now, just extract a single kwargs
         kwargs = {k: v[0] for k, v in kwargs.items()}
 
+        start = time.monotonic()
         try:
             if inspect.ismethod(func):
                 response = func(*args, **kwargs)
@@ -384,13 +384,15 @@ class Node:
             logging.exception(
                 f"[NODE {self.server_address} ({self.rag_component})]: Failed to process batched request: {e}"
             )
-        end = time.monotonic()
         logging.info(
             f"[NODE {self.server_address} ({self.rag_component})]: Finished processing batched request for function '{func_name}'."
         )
 
         if isinstance(response, CallNode):
             response = response.get()
+        end = time.monotonic()
+        
+        batch_latency = end - start
 
         # if isinstance(response, list) and isinstance(
         #     response[0], RequestOutput
@@ -407,6 +409,7 @@ class Node:
                                                 "node_id": self.node_id,  # Include node_id for tracking
                                                 "output": output,
                                                 "address": self.server_address,
+                                                "proc_latency": batch_latency,
                                             }) for i, output in enumerate(batched_outputs)]
             
             logging.info(
@@ -418,7 +421,6 @@ class Node:
             stub = scheduler_pb2_grpc.SchedulerStub(channel)
             unpacked_outputs = unpack_batch(response)
             for i, response_payload in enumerate(unpacked_outputs):
-                logging.info(f"[NODE {self.server_address} ({self.rag_component})]: Sending response for request ID: {i}")
                 try:
                     stub.RecvResponse(scheduler_pb2.Request(payload=response_payload))
                 except Exception as e:

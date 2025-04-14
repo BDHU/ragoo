@@ -17,7 +17,7 @@ class SelfCorrectLoader(DataLoader):
     def post_process(self, batch):
         return [b for b in batch['question']]
 
-def _send_query(stub, query: str, req_id: int) -> str:
+def _send_query(stub, query: str, slo: int) -> str:
     response = stub.RunRAG(
         scheduler_pb2.Request(
             payload=json.dumps(
@@ -36,12 +36,35 @@ def _send_query(stub, query: str, req_id: int) -> str:
                         {"args": [], "kwargs": {}},   # final_prompt = augmenter.make_final_gen_prompt(states=docs)
                         {"args": [], "kwargs": {}},   # output = gen_llm.generate(states=final_prompt)
                     ],
+                    "slo_latency": slo,
                 }
             )
         )
     )
     return response.payload
 
+def _wait_for_process_requests(
+    stub,
+    num_requests: int,
+    poll_interval: float = 3,
+):
+    start = time.monotonic()
+    """This function waits for a given number of requests to be processed."""
+    while True:
+        print("still waiting...")
+        metrics = json.loads(
+            stub.GetSchedulerStatus(scheduler_pb2.Request(payload="")).payload
+        )
+
+        num_processed_requests = metrics["num_processed_req"]
+        if num_processed_requests >= num_requests:
+            end = time.monotonic()
+            duration = end - start
+            print(f"Processed {num_processed_requests} requests.")
+            return metrics, duration
+        print(f"Processed {num_processed_requests} requests so far...")
+
+        time.sleep(poll_interval)
 
 def _wait_for_batch_completion(
     stub, request_ids: list[str], poll_interval: float = 3
@@ -87,15 +110,24 @@ def _wait_for_batch_completion(
 
         time.sleep(poll_interval)
 
+def warmup(stub):
+    print('Starting warmup process...')
+    warmup_id = _send_query(stub=stub, query="This is a sample warmup query", slo=5000)
+    _wait_for_process_requests(stub, 1)
+    print("Warmup process completed successfully")
 
 if __name__ == "__main__":
-    batch_size = 256
-    dataloader = SelfCorrectLoader(dataset_name="sentence-transformers/eli5", split="train[:70000]", seed=42, trust_remote_code=True, default_batch=batch_size)
-    dataloader.set_interval(1)
-    dataloader.set_batch_size(batch_size)
-    
+    dataloader = SelfCorrectLoader(dataset_name="sentence-transformers/eli5", split="train[:70000]", seed=42, trust_remote_code=True, default_batch=1)
     channel = grpc.insecure_channel(f"localhost:{utils.SCHEDULER_PORT}")
     stub = scheduler_pb2_grpc.SchedulerStub(channel)
+    
+    num_reqs_per_second = 4
+    dataloader.set_interval(1/num_reqs_per_second)
+    dataloader.set_batch_size(1)
+    warmup_num = num_reqs_per_second * 6
+    total_reqs = 42 + warmup_num
+    
+    warmup(stub)
     
     query_index = 0
     request_ids = []
@@ -104,21 +136,18 @@ if __name__ == "__main__":
     for b_id, batch in enumerate(dataloader):
         # query = batch[0]
         for query in batch:
-            request_id = _send_query(stub, query, req_id=query_id)
+            request_id = _send_query(stub, query, slo=9)
             query_id += 1
             request_ids.append(request_id)
             send_time = time.monotonic()  # Record the time the request was sent
-            print(f"Sent query: {query} at time: {send_time}")
-        # _, batch_time = _wait_for_batch_completion(stub, request_ids)
-        
-        if b_id >= 2:
+            print(f"Sent query: {query} with {query_id} at time: {send_time}")
+        if query_id >= total_reqs:
             break
-    
-    _, batch_time = _wait_for_batch_completion(stub, request_ids)
+    print(f"Sent {len(request_ids)} requests")
+    # _, batch_time = _wait_for_batch_completion(stub, request_ids)
+    _wait_for_process_requests(stub, query_id-1)
     print(f"Experiment took {time.monotonic() - experiment_start_time:.2f}s")
     # get number of tokens
     metadata = stub.GetSchedulerStatus(scheduler_pb2.Request(payload=""))
     metadata = json.loads(metadata.payload)
     print(metadata)
-    print(f"Tokens/s: {metadata['total_completion_tokens'] / batch_time:.2f}")
-    print(f"Seconds/token: {batch_time / metadata['total_completion_tokens']:.2f}")

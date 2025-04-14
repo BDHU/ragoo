@@ -18,7 +18,7 @@ class HippoRAGLoader(DataLoader):
         return [re.sub(r"[^a-zA-Z0-9 '-,.]", b, "") for b in batch["question"]]
 
 
-def _send_query(stub, query: str) -> str:
+def _send_query(stub, query: str, slo: int) -> str:
     response = stub.RunRAG(
         scheduler_pb2.Request(
             payload=json.dumps(
@@ -32,12 +32,35 @@ def _send_query(stub, query: str) -> str:
                         {"args": [query], "kwargs": {}},
                         {"args": [], "kwargs": {}},
                     ],
+                    "slo_latency": slo,
                 }
             )
         )
     )
     return response.payload
 
+def _wait_for_process_requests(
+    stub,
+    num_requests: int,
+    poll_interval: float = 3,
+):
+    start = time.monotonic()
+    """This function waits for a given number of requests to be processed."""
+    while True:
+        print("still waiting...")
+        metrics = json.loads(
+            stub.GetSchedulerStatus(scheduler_pb2.Request(payload="")).payload
+        )
+
+        num_processed_requests = metrics["num_processed_req"]
+        if num_processed_requests >= num_requests:
+            end = time.monotonic()
+            duration = end - start
+            print(f"Processed {num_processed_requests} requests.")
+            return metrics, duration
+        print(f"Processed {num_processed_requests} requests so far...")
+
+        time.sleep(poll_interval)
 
 def _wait_for_batch_completion(
     stub, request_ids: list[str], poll_interval: float = 3
@@ -55,6 +78,7 @@ def _wait_for_batch_completion(
         print(f"\nWaiting for {len(to_process)} batch IDs")
 
     while True:
+        print("still waiting...")
         metrics = json.loads(
             stub.GetRequestMetrics(scheduler_pb2.Request(payload="")).payload
         )
@@ -85,8 +109,10 @@ def _wait_for_batch_completion(
 
 
 def warmup(stub):
-    warmup_id = _send_query(stub=stub, query="This is a sample warmup query")
-    _wait_for_batch_completion(stub, [warmup_id])
+    print('Starting warmup process...')
+    warmup_id = _send_query(stub=stub, query="This is a sample warmup query", slo=5000)
+    # _wait_for_batch_completion(stub, [warmup_id])
+    _wait_for_process_requests(stub, 1)
     print("Warmup process completed successfully")
 
 
@@ -106,9 +132,12 @@ if __name__ == "__main__":
         trust_remote_code=True,
         default_batch=1,
     )
-
-    dataloader.set_interval(1)
-    dataloader.set_batch_size(32)
+    
+    num_reqs_per_second = 64
+    dataloader.set_interval(1/num_reqs_per_second)
+    dataloader.set_batch_size(1)
+    warmup_num = num_reqs_per_second * 6
+    total_reqs = 1000 + warmup_num
 
     # queries = dataloader.get_random_batch(batch_size=sum(batch_sizes) * args.num_trials)
 
@@ -143,21 +172,20 @@ if __name__ == "__main__":
     for b_id, batch in enumerate(dataloader):
         # query = batch[0]
         for query in batch:
-            request_id = _send_query(stub, query)
+            request_id = _send_query(stub, query, slo=6)
             query_id += 1
             request_ids.append(request_id)
             send_time = time.monotonic()  # Record the time the request was sent
             print(f"Sent query: {query} at time: {send_time}")
         # _, batch_time = _wait_for_batch_completion(stub, request_ids)
-
-        if b_id >= 5:
+        if query_id >= total_reqs:
             break
-
-    _, batch_time = _wait_for_batch_completion(stub, request_ids)
+    
+    _, batch_time = _wait_for_process_requests(stub, query_id-1)
     print(f"Experiment took {time.monotonic() - experiment_start_time:.2f}s")
     # get number of tokens
     metadata = stub.GetSchedulerStatus(scheduler_pb2.Request(payload=""))
     metadata = json.loads(metadata.payload)
     print(metadata)
-    print(f"Tokens/s: {metadata['total_completion_tokens'] / batch_time:.2f}")
-    print(f"Seconds/token: {batch_time / metadata['total_completion_tokens']:.2f}")
+    # print(f"Tokens/s: {metadata['total_completion_tokens'] / batch_time:.2f}")
+    # print(f"Seconds/token: {batch_time / metadata['total_completion_tokens']:.2f}")
