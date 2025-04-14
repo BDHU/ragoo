@@ -40,7 +40,7 @@ class PipelineDataCollector:
     def _get_run(self, request_id):
         if request_id not in self._runs:
             self._runs[request_id] = self._PipelineRunTracker()
-        
+
         self._runs[request_id].min_nodes_remaining = self.min_nodes
         self._runs[request_id].max_nodes_remaining = self.max_nodes
 

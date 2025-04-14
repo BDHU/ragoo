@@ -17,7 +17,7 @@ import os
 import joblib
 
 RESPONSE_METADATA_INDEX = 1
-DEFAULT_SLO_LATENCY = 2 # seconds
+DEFAULT_SLO_LATENCY = 2  # seconds
 ENFORCE_SLO = True
 DEFAULT_PIPELINE_METRICS_WINDOW = 48
 
@@ -36,7 +36,6 @@ logging.basicConfig(
     level=logging.INFO,
     filemode="w",
 )
-
 
 
 def get_response_metadata(response: Any):
@@ -66,7 +65,7 @@ class SchedulerStatus:
     num_finished_req: int = 0
     num_dropped_req: int = 0
     num_slo_violations: int = 0
-    
+
     def __post_init__(self):
         self.total_tokens = self.total_prompt_tokens + self.total_completion_tokens
         self.num_processed_req = self.num_finished_req + self.num_dropped_req
@@ -89,7 +88,7 @@ class SchedulerFront(scheduler_pb2_grpc.SchedulerServicer):
 
         self.num_requests = 0
         self.system_status = SchedulerStatus()
-        
+
     def _init_id_metadata(self):
         self.id_to_time = {}
 
@@ -115,12 +114,13 @@ class SchedulerFront(scheduler_pb2_grpc.SchedulerServicer):
             slo_latency = request_info.get("slo_latency", DEFAULT_SLO_LATENCY)
             req_deadline = time.monotonic() + slo_latency
             self.request_queue.put(request_info)
-            self.id_to_time[request_id] = {"start_time": time.monotonic(),
-                                           "end_time": None,
-                                           "slo_latency": slo_latency,
-                                           "request_deadline": req_deadline,
-                                           "pipeline_start_time": {},
-                                           }
+            self.id_to_time[request_id] = {
+                "start_time": time.monotonic(),
+                "end_time": None,
+                "slo_latency": slo_latency,
+                "request_deadline": req_deadline,
+                "pipeline_start_time": {},
+            }
         except Exception as e:
             logging.error(f"[SCH]: Error while processing request: {e}")
             exit()
@@ -131,11 +131,13 @@ class SchedulerFront(scheduler_pb2_grpc.SchedulerServicer):
         return node_pb2.Response(payload="")
 
     def GetRequestMetrics(self, request, context):
-        metrics = json.dumps({
-            "times": self.id_to_time,
-            "num_requests": self.num_requests,
-        })
-        
+        metrics = json.dumps(
+            {
+                "times": self.id_to_time,
+                "num_requests": self.num_requests,
+            }
+        )
+
         self.id_to_time = {
             req_id: info
             for req_id, info in self.id_to_time.items()
@@ -198,7 +200,6 @@ class SchedulerFront(scheduler_pb2_grpc.SchedulerServicer):
     def update_scheduler_status(self, status: SchedulerStatus):
         logging.info(f"[SCH]: Updating scheduler status: {status}")
         self.system_status = status
-        
 
 
 class Scheduler:
@@ -246,12 +247,12 @@ class Scheduler:
         self._init_pipeline_stats()
 
         self.enforce_slo = ENFORCE_SLO
-        self.model = joblib.load(f'{workspace_dir}/ragoo/models/xgb_pipeline.joblib')
+        self.model = joblib.load(f"{workspace_dir}/ragoo/models/xgb_pipeline.joblib")
 
     def _init_pipeline_stats(self):
         self.pipeline_latencies = {}
         self.pipeline_metrics_window = DEFAULT_PIPELINE_METRICS_WINDOW
-                
+
     def _init_request_metadata(self):
         self.id_to_pipeline_stage = {}
         self.id_to_parameters = {}
@@ -265,9 +266,9 @@ class Scheduler:
         self.slo_violations = 0
         self.tokens_per_second = 0
         self.seconds_per_token = 0
-        
+
         self.slo_violation_penalty = 0
-        
+
     def _update_generation_stats(
         self,
         prompt_tokens: int = 0,
@@ -282,12 +283,12 @@ class Scheduler:
         self.num_finished_req += finished_req
         self.num_dropped_req += dropped_req
         self.slo_violations += slo_violations
-        
+
         # TODO update tokens per second and seconds per token
-        
+
     def _update_violation_penalty(self, slo_violations: int = 0):
         self.slo_violation_penalty = max(0, self.slo_violation_penalty + slo_violations)
-        
+
     def _init_sys_stats(self):
         self.window_prev_time = 0
         self.window_size = (
@@ -362,7 +363,9 @@ class Scheduler:
         else:
             end_time = time.monotonic()
             self.scheduler_frontend.id_to_time[request_id]["end_time"] = end_time
-            request_slo_deadline = self.scheduler_frontend.id_to_time[request_id]["request_deadline"]
+            request_slo_deadline = self.scheduler_frontend.id_to_time[request_id][
+                "request_deadline"
+            ]
             if end_time > request_slo_deadline:
                 self._update_generation_stats(slo_violations=1)
                 self._update_violation_penalty(slo_violations=1)
@@ -373,7 +376,7 @@ class Scheduler:
                 self._update_generation_stats(finished_req=1)
                 self._update_violation_penalty(slo_violations=-1)
             self.update_all_pipeline_stats(request)
-            
+
             response_meta = get_response_metadata(output)
             self._update_generation_stats(
                 prompt_tokens=response_meta.prompt_tokens,
@@ -400,7 +403,7 @@ class Scheduler:
                     num_slo_violations=self.slo_violations,
                 )
             )
-            
+
             total_time = (
                 end_time - self.scheduler_frontend.id_to_time[request_id]["start_time"]
             )
@@ -414,7 +417,6 @@ class Scheduler:
     def slo_ok(self, request_info):
         return self.slo_violation_penalty <= 0
 
-    
     def cleanup_request_data(self, request_info):
         """This function is called last during completed request handling"""
         req_id = request_info["request_id"]
@@ -456,8 +458,9 @@ class Scheduler:
             return 0.0
         if len(self.pipeline_latencies.get(start_pipeline_stage)) <= 0:
             return 0.0
-        return sum(self.pipeline_latencies.get(start_pipeline_stage)) / len(self.pipeline_latencies.get(start_pipeline_stage))
-
+        return sum(self.pipeline_latencies.get(start_pipeline_stage)) / len(
+            self.pipeline_latencies.get(start_pipeline_stage)
+        )
 
     def estimate_time_left(self, request, use_model=False):
         req_id = request["request_id"]
@@ -487,29 +490,40 @@ class Scheduler:
             return estimated_time_left
         except Exception as e:
             logging.error(f"[SCH]: Error while estimating request time: {e}")
-        
+
     def update_all_pipeline_stats(self, request, loop_end_time=None):
         try:
             for pipeline_stage in range(len(self.computation_graph)):
-                self.update_pipeline_stats(request, pipeline_stage, loop_end_time=loop_end_time)
+                self.update_pipeline_stats(
+                    request, pipeline_stage, loop_end_time=loop_end_time
+                )
         except Exception as e:
             logging.error(f"[SCH]: Error while updating all pipeline stats: {e}")
-        
+
     def update_pipeline_stats(self, request, pipeline_stage, loop_end_time=None):
         try:
             request_id = request["request_id"]
-            request_end_time = self.scheduler_frontend.id_to_time.get(request_id).get("end_time", None)
+            request_end_time = self.scheduler_frontend.id_to_time.get(request_id).get(
+                "end_time", None
+            )
             if request_end_time is None:
                 if loop_end_time is not None:
                     request_end_time = loop_end_time
-                    
-            if request_end_time is None: return
+
+            if request_end_time is None:
+                return
             # This is pipeline stage that was just processed
-            if pipeline_stage < 0: return
-            request_pipeline_start_time = self.scheduler_frontend.id_to_time.get(request_id).get("pipeline_start_time").get(pipeline_stage)
-            if request_pipeline_start_time is None: return
+            if pipeline_stage < 0:
+                return
+            request_pipeline_start_time = (
+                self.scheduler_frontend.id_to_time.get(request_id)
+                .get("pipeline_start_time")
+                .get(pipeline_stage)
+            )
+            if request_pipeline_start_time is None:
+                return
             request_latency = request_end_time - request_pipeline_start_time
-            
+
             if pipeline_stage not in self.pipeline_latencies:
                 self.pipeline_latencies[pipeline_stage] = []
 
@@ -519,16 +533,22 @@ class Scheduler:
                 > self.pipeline_metrics_window
             ):
                 self.pipeline_latencies.get(pipeline_stage).pop(0)
-            logging.info(f"[SCH]: Updated pipeline stats for stage {pipeline_stage} for request {request_id}")
-            logging.info(f"[SCH]: Pipeline stage {pipeline_stage} latencies: {self.pipeline_latencies.get(pipeline_stage)}")
+            logging.info(
+                f"[SCH]: Updated pipeline stats for stage {pipeline_stage} for request {request_id}"
+            )
+            logging.info(
+                f"[SCH]: Pipeline stage {pipeline_stage} latencies: {self.pipeline_latencies.get(pipeline_stage)}"
+            )
         except Exception as e:
             logging.error(f"[SCH]: Error while updating pipeline stats: {e}")
-            
+
     def _is_new_request(self, request):
         try:
             req_id = request["request_id"]
             pipeline_stage = self.id_to_pipeline_stage.get(req_id, None)
-            logging.info(f"[SCH]: is_new_request Request {req_id} has pipeline stage {pipeline_stage}")
+            logging.info(
+                f"[SCH]: is_new_request Request {req_id} has pipeline stage {pipeline_stage}"
+            )
             if pipeline_stage is None:
                 logging.info(f"[SCH]: Request {req_id} is new")
                 return True
@@ -549,29 +569,39 @@ class Scheduler:
                 request_id = self._initialize_request(request)
                 self.id_to_pipeline_stage[request_id] += 1
                 pipeline_stage = self.id_to_pipeline_stage[request_id]
-                                
+
                 # update pipeline_start_time in id_to_time
                 pipeline_start_time = time.monotonic()
-                request_pipeline_start_time = self.scheduler_frontend.id_to_time[request_id]["pipeline_start_time"]
+                request_pipeline_start_time = self.scheduler_frontend.id_to_time[
+                    request_id
+                ]["pipeline_start_time"]
                 request_pipeline_start_time[pipeline_stage] = pipeline_start_time
-                
+
                 if self.enforce_slo:
                     if not self.slo_ok(request):
-                        logging.info(f"[SCH]: SLO violation detected for with penalty {self.slo_violation_penalty}")
+                        logging.info(
+                            f"[SCH]: SLO violation detected for with penalty {self.slo_violation_penalty}"
+                        )
                         if self._is_new_request(request):
-                            self.drop_request(request)  # drop only requests which aren't processed yet.
+                            self.drop_request(
+                                request
+                            )  # drop only requests which aren't processed yet.
                             # req_estimated_time_left = self.estimate_time_left(request)
                             # pass    #T TODO fow not don't do anything
                             continue
                     # req_estimated_time_left = self.estimate_time_left(request)
-            
+
                 # get already elapsed time
                 # estimate time till completion
                 req_estimated_time_left = self.estimate_time_left(request)
-            
-                logging.info(f"[SCH]: request_id: {request_id}, pipeline_stage: {pipeline_stage}")
-                logging.info(f"[SCH]: Computation graph length: {len(self.computation_graph)}")
-                
+
+                logging.info(
+                    f"[SCH]: request_id: {request_id}, pipeline_stage: {pipeline_stage}"
+                )
+                logging.info(
+                    f"[SCH]: Computation graph length: {len(self.computation_graph)}"
+                )
+
                 try:
                     if pipeline_stage >= len(self.computation_graph):
                         self._handle_completed_request(request, request_id)
