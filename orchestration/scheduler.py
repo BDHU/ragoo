@@ -500,7 +500,7 @@ class Scheduler:
             self.pipeline_latencies.get(start_pipeline_stage)
         )
 
-    def estimate_time_left(self, request, use_model=True):
+    def estimate_time_left(self, request, use_model=False):
         req_id = request["request_id"]
         try:
             if use_model:
