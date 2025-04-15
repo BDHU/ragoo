@@ -326,7 +326,7 @@ class Scheduler:
             self.window_prev_time = req_finish_time
             self.window_total_completion_tokens = 5
         logging.info(
-            f"[SCH]: Window tokens_per_second: {tokens_per_second:.2f}, seconds_per_token: {seconds_per_token:.2f}"
+            f"[SCH]: Window tokens_per_second: {tokens_per_second:.2f}, seconds_per_token: {seconds_per_token:.2f}, "
             f"elapsed_time: {elapsed_time:.2f}, window_total_completion_tokens: {self.window_total_completion_tokens}"
         )
         # Save metrics to CSV

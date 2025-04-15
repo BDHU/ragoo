@@ -1,22 +1,22 @@
 import sys
 import os
 from typing import Any, List, Mapping
+from vllm import RequestOutput, SamplingParams
 from . import prompts
 
 
 sys.path.append(os.environ["WORKSPACE_DIR"])
 
 import ragoo
-from ragoo import ChromaRetriever, Augmenter
-from ragoo.rag.langchain.llms.chat_models import LangchainChatOpenAI
+from ragoo import ChromaRetriever, Augmenter, VLLM
 from ragoo.utils import ResponseMetadata
 from collections import defaultdict
 
 
 class IRCoTRetriever(ChromaRetriever):
-    def __init__(self, *args: Any, **kwargs: dict[str, Any]):
+    def __init__(self, k: int = 6, *args: Any, **kwargs: dict[str, Any]):
         super().__init__(*args, **kwargs)
-        self.k = 6
+        self.k = k
 
     @ragoo.make
     def query(self, data, *args: Any, **kwargs: Mapping[str, Any]) -> List[List[str]]:
@@ -90,40 +90,64 @@ class IRCoTAugmenter(Augmenter):
         return results
 
 
-class GenChatOpenAI(LangchainChatOpenAI):
-    def __init__(self, *args: Any, **kwargs: dict[str, Any]):
+class IRCoTGenerator(VLLM):
+    def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
 
     @ragoo.make
     def generate(
-        self, states: Mapping[str, Any], *args: Any, **kwargs: Mapping[str, Any]
-    ) -> Mapping[str, str]:
-        queries = states
-        results = self.llm.batch(queries, *args, **kwargs)
-        results = [
+        self,
+        *args,
+        **kwargs,
+    ):
+        """
+        Generate text from the vLLM model. All params forwarded to vllm.LLM.generate.
+        """
+        sampling_params = SamplingParams(
+            min_tokens=3,
+            max_tokens=50,
+            temperature=0.0
+        )
+        output = self.llm.generate(*args, sampling_params=sampling_params, use_tqdm=False, **kwargs)
+        if isinstance(output, RequestOutput):
+            completion_text = output.outputs[0].text
+            total_completion_tokens = len(output.outputs[0].token_ids)
+            total_prompt_tokens = len(output.prompt_token_ids)
+            return [
+                (
+                    completion_text,
+                    ResponseMetadata(
+                        prompt_tokens=total_prompt_tokens,
+                        completion_tokens=total_completion_tokens,
+                    ).__dict__,
+                )
+            ]
+
+        total_prompt_tokens = 0
+        total_completion_tokens = 0
+        completions = []
+        for response in output:
+            completions.append(response.outputs[0].text)
+            total_completion_tokens += len(response.outputs[0].token_ids)
+            total_prompt_tokens += len(response.prompt_token_ids)
+        return [
             (
-                r.content,
+                c,
                 ResponseMetadata(
-                    prompt_tokens=r.usage_metadata.get("input_tokens"),
-                    completion_tokens=r.usage_metadata.get("output_tokens"),
+                    prompt_tokens=total_prompt_tokens,
+                    completion_tokens=total_completion_tokens,
                 ).__dict__,
             )
-            for r in results
+            for c in completions
         ]
-        return results
 
 
 class IRCoT:
     def __init__(self, path: str = "./chroma_db"):
         self.retriever = IRCoTRetriever(path=path)
         self.augmenter = IRCoTAugmenter()
-        self.generator = GenChatOpenAI(
-            openai_api_key="EMPTY",
-            openai_host="localhost",
-            openai_port=8000,
-            max_tokens=512,
-            temperature=0,
-            model="meta-llama/Llama-3.1-8B-Instruct",
+        self.generator = IRCoTGenerator(
+            model="meta-llama/Meta-Llama-3-8B-Instruct", enforce_eager=True
         )
 
     def add_docs(self, documents):

@@ -101,7 +101,6 @@ class HippoRAGGenerator(VLLM):
             max_tokens=300,
             stop=["\n\n"],
         )
-        start = time.monotonic()
         results = super().generate(prompts, sampling_params=sampling_params).get()
         results = [r.outputs[0].text for r in results]
         return results

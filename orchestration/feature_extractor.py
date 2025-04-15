@@ -35,6 +35,8 @@ class PipelineDataCollector:
             "initial_query_length",
             "max_intermediate_query_length",
             "node_times",
+            "min_nodes",
+            "max_nodes",
         ]
 
     def _get_run(self, request_id):

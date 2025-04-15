@@ -77,7 +77,6 @@ def _wait_for_batch_completion(
         if remaining == 0:
             duration = batch_end_time - batch_start_time
             print(f"Batch complete. Duration: {duration:.2f}s")
-            print(f"Total SLO violations: {slo_violations}")
             return metrics, duration
 
         if not prev_remaining or prev_remaining >= 2 * remaining:

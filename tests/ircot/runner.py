@@ -24,10 +24,7 @@ def _send_query(stub, query: str, req_id: int) -> str:
                 {
                     "query": query,
                     "parameters": [
-                        {
-                            "args": [],
-                            "kwargs": {"n_results": 6, "include": ["documents"]},
-                        },
+                        {"args": [], "kwargs": {}},
                         {"args": [query, req_id], "kwargs": {}},
                         {"args": [], "kwargs": {}},
                         {"args": [req_id], "kwargs": {}},
