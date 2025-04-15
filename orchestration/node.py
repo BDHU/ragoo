@@ -35,6 +35,7 @@ logging.basicConfig(
 from ragoo.rag.retrieve import ChromaRetriever
 from ragoo.core.graph import CallNode
 from ragoo.rag.langchain.llms.chat_models import LangchainChatOpenAI
+import signal
 
 
 ENFORCE_SLO = True
@@ -393,10 +394,27 @@ class Node:
 
         start = time.monotonic()
         try:
-            if inspect.ismethod(func):
-                response = func(*args, **kwargs)
-            else:
-                response = func(self.rag_component, *args, **kwargs)
+            # Set a timeout for function execution
+            
+            def timeout_handler(signum, frame):
+                raise TimeoutError(f"Function '{func_name}' execution timed out")
+            
+            # Set timeout to 30 seconds (adjust as needed)
+            timeout_seconds = 15
+            signal.signal(signal.SIGALRM, timeout_handler)
+            signal.alarm(timeout_seconds)
+            
+            try:
+                if inspect.ismethod(func):
+                    response = func(*args, **kwargs)
+                else:
+                    response = func(self.rag_component, *args, **kwargs)
+                # Cancel the alarm if function completes before timeout
+                signal.alarm(0)
+            except TimeoutError as te:
+                logging.error(f"[NODE {self.server_address}]: {str(te)}")
+                response = [f"Error: Function execution timed out after {timeout_seconds} seconds"] * len(batched_requests.batched_ids)
+                signal.alarm(0)
         except Exception as e:
             logging.exception(
                 f"[NODE {self.server_address} ({self.rag_component})]: Failed to process batched request: {e}"
