@@ -219,6 +219,8 @@ class Scheduler:
         self.slo_violations = 0
         self.tokens_per_second = 0
         self.seconds_per_token = 0
+        self.completion_tokens_per_batch = []
+        self.timestamps_per_batch = []
         
         self.slo_violation_penalty = 0
         
@@ -244,7 +246,7 @@ class Scheduler:
         
     def _init_sys_stats(self):
         self.window_prev_time = 0
-        self.window_size = 20    # calculate tokens/second and seconds/token every 20 iterations
+        self.window_size = 16    # calculate tokens/second and seconds/token every 20 iterations
         self.window_total_completion_tokens = 0
         self.window_initialized = False
 
@@ -256,14 +258,24 @@ class Scheduler:
         elapsed_time = req_finish_time - self.window_prev_time
         tokens_per_second = self.window_total_completion_tokens / elapsed_time
         seconds_per_token = elapsed_time / self.window_total_completion_tokens
-        # if self.num_finished_req % self.window_size == 0:
-        #     self.window_prev_time = req_finish_time
-        #     self.window_total_completion_tokens = 0
+        if self.num_finished_req % self.window_size == 0:
+            self.window_prev_time = req_finish_time
+            self.window_total_completion_tokens = 5
         logging.info(
             f"[SCH]: Window tokens_per_second: {tokens_per_second:.2f}, seconds_per_token: {seconds_per_token:.2f}"
             f"elapsed_time: {elapsed_time:.2f}, window_total_completion_tokens: {self.window_total_completion_tokens}"
         )
-
+        # Save metrics to CSV
+        csv_path = f"{workspace_dir}/log/token_metrics.csv"
+        write_header = not os.path.exists(csv_path)
+        
+        with open(csv_path, 'a') as f:
+            if write_header:
+                f.write("timestamp,tokens_per_second,seconds_per_token\n")
+            
+            timestamp = time.time()
+            f.write(f"{timestamp},{tokens_per_second:.6f},{seconds_per_token:.6f}\n")
+            
         return tokens_per_second, seconds_per_token
 
     def _initialize_request(self, request):
@@ -373,6 +385,17 @@ class Scheduler:
         try:
             req_id = request_info["request_id"]
             self._update_generation_stats(dropped_req=1)
+            self.scheduler_frontend.update_scheduler_status(
+                SchedulerStatus(
+                    total_prompt_tokens=self.total_prompt_tokens,
+                    total_completion_tokens=self.total_completion_tokens,
+                    seconds_per_token=self.seconds_per_tok,
+                    tokens_per_second=self.tokens_per_sec,
+                    num_finished_req=self.num_finished_req,
+                    num_dropped_req=self.num_dropped_req,
+                    num_slo_violations=self.slo_violations,
+                )
+            )
             self.cleanup_request_data(request_info)
             # only drop requests that haven't been processed yet
             logging.info(f"[SCH]: Dropped new request {req_id} due to SLO violation.")
