@@ -13,12 +13,18 @@ from concurrent import futures
 from queue import Queue
 from protos import node_pb2, node_pb2_grpc, scheduler_pb2_grpc, scheduler_pb2
 from vllm import RequestOutput
+import signal
 
 project_root = os.environ["WORKSPACE_DIR"]
 if project_root not in sys.path:
     sys.path.insert(0, project_root)
 
 import logging
+
+
+from ragoo.rag.retrieve import ChromaRetriever
+from ragoo.core.graph import CallNode
+from ragoo.rag.langchain.llms.chat_models import LangchainChatOpenAI
 
 output_dir = os.environ["WORKSPACE_DIR"]
 NODE_ID = os.environ["NODE_ID"]
@@ -32,13 +38,8 @@ logging.basicConfig(
     filemode="a",
 )
 
-from ragoo.rag.retrieve import ChromaRetriever
-from ragoo.core.graph import CallNode
-from ragoo.rag.langchain.llms.chat_models import LangchainChatOpenAI
-import signal
-
-
 ENFORCE_SLO = True
+
 
 class BatchedRequests:
     """
@@ -60,6 +61,7 @@ class BatchedRequests:
         self.batched_args = batched_args
         self.batched_kwargs = batched_kwargs
 
+
 class RequestsQueue:
     def __init__(
         self,
@@ -74,7 +76,9 @@ class RequestsQueue:
     def put(self, request):
         try:
             if self.enforce_slo:
-                req_estimated_time_left = json.loads(request).get("estimated_time_left", 0)
+                req_estimated_time_left = json.loads(request).get(
+                    "estimated_time_left", 0
+                )
                 heapq.heappush(self.queue, (req_estimated_time_left, request))
             else:
                 self.queue.put(request)
@@ -96,6 +100,7 @@ class RequestsQueue:
         else:
             return self.queue.empty()
 
+
 class NodeFront(node_pb2_grpc.NodeServicer):
     def __init__(self):
         self.request_queue = RequestsQueue()
@@ -108,15 +113,15 @@ class NodeFront(node_pb2_grpc.NodeServicer):
         self,
         batch_size: int,
         max_delay: float,
-        disable_delay: bool = False,    # disable delay for testing
-        enforce_batch_size: bool = False,    # enforce batch size for testing, will disable delay
+        disable_delay: bool = False,  # disable delay for testing
+        enforce_batch_size: bool = False,  # enforce batch size for testing, will disable delay
     ):
         """This function will return a batch for Node to process.
         It will either deque the number of requests based on the configured batch size,
         or return all the requests in the queue if the queue size is less than the batch.
         Or just simply return when the max_delay is exceeded.
         If the queue is empty, just wait until it's not.
-        
+
         Return:
         This function will return a list of batch of requests, each item in the list represents a batch of requests belonging to a single function.
         There can be multiple functions, lying inside requests_q
@@ -126,7 +131,9 @@ class NodeFront(node_pb2_grpc.NodeServicer):
             """
             Helper function to read requests from the queue until max_delay is reached.
             """
-            requests_q = OrderedDict()  # Use OrderedDict to maintain requests queue for each function of a RAG component
+            requests_q = (
+                OrderedDict()
+            )  # Use OrderedDict to maintain requests queue for each function of a RAG component
             num_requests = 0
             start = time.monotonic()
             while True:
@@ -135,7 +142,7 @@ class NodeFront(node_pb2_grpc.NodeServicer):
                     num_requests += 1
                     req = json.loads(req)  # Decode the JSON payload to a dict
                     try:
-                        func_name = req.get('func_name', None)
+                        func_name = req.get("func_name", None)
                     except KeyError:
                         raise ValueError(
                             f"Received a request without a 'func_name'. This should not happen. Payload: {req}"
@@ -144,11 +151,18 @@ class NodeFront(node_pb2_grpc.NodeServicer):
                     if func_name not in requests_q:
                         requests_q[func_name] = []
                     requests_q[func_name].append(req)
-                    if requests_q[func_name] and len(requests_q[func_name]) >= batch_size:
-                        results = requests_q[func_name]  # Return the requests for the specific function when we reach batch size
+                    if (
+                        requests_q[func_name]
+                        and len(requests_q[func_name]) >= batch_size
+                    ):
+                        results = requests_q[
+                            func_name
+                        ]  # Return the requests for the specific function when we reach batch size
                         # put everything back into request_queue
                         for k, v in requests_q.items():
-                            if k != func_name:  # skip the current function's because it will be processed in the batch
+                            if (
+                                k != func_name
+                            ):  # skip the current function's because it will be processed in the batch
                                 for item in v:
                                     self.request_queue.put(json.dumps(item))
                         end = time.monotonic()
@@ -156,9 +170,11 @@ class NodeFront(node_pb2_grpc.NodeServicer):
                             f"[NODE]: Queue Processed {num_requests} requests in {(end - start):.4f} seconds."
                         )
                         return [results]
-                
+
                 if enforce_batch_size:
-                    assert(disable_delay is True), "Enforcing batch size should disable delay"
+                    assert (
+                        disable_delay is True
+                    ), "Enforcing batch size should disable delay"
                     # If we are enforcing batch size, we will wait until the queue is empty
                     continue
 
@@ -173,7 +189,9 @@ class NodeFront(node_pb2_grpc.NodeServicer):
                             )
                             leftover_requests = []
                             for _, v in requests_q.items():
-                                if len(v) > 0:  # Return the remaining requests in the queue as a batch
+                                if (
+                                    len(v) > 0
+                                ):  # Return the remaining requests in the queue as a batch
                                     leftover_requests.append(v)
                             return leftover_requests
                 else:
@@ -183,41 +201,49 @@ class NodeFront(node_pb2_grpc.NodeServicer):
                             if len(v) > 0:
                                 leftover_requests.append(v)
                         return leftover_requests
-                                
-                    
+
         requests = read_requests()
         if requests is None:
             return None
-    
+
         def make_batch(available_requests):
-            """Make a batch of requests from the queue.
-            """
+            """Make a batch of requests from the queue."""
             batch_size = len(available_requests)
-            
-            batch_func_module = available_requests[0].get('func_module', None)  # Get the module from the first request
-            batch_func_name = available_requests[0].get('func_name', None)  # Get the function name from the first request
-            
-            num_args = len(available_requests[0].get('args', None))  # Get the args from the first request to determine the structure
-            batched_args = [[] for _ in range(num_args)]  # Prepare a list of lists for each argument position
-            batched_kwargs = {key: [] for key in available_requests[0].get('kwargs', {}).keys()}  # Prepare a dict of lists for each kwargs key
-            
+
+            batch_func_module = available_requests[0].get(
+                "func_module", None
+            )  # Get the module from the first request
+            batch_func_name = available_requests[0].get(
+                "func_name", None
+            )  # Get the function name from the first request
+
+            num_args = len(
+                available_requests[0].get("args", None)
+            )  # Get the args from the first request to determine the structure
+            batched_args = [
+                [] for _ in range(num_args)
+            ]  # Prepare a list of lists for each argument position
+            batched_kwargs = {
+                key: [] for key in available_requests[0].get("kwargs", {}).keys()
+            }  # Prepare a dict of lists for each kwargs key
+
             batched_ids = []
             for request in available_requests:
                 try:
                     # Decode the payload
-                    func_module = request['func_module']
+                    func_module = request["func_module"]
                     if func_module != batch_func_module:
                         logging.warning(
                             f"Skipping request with different module {func_module} in the batch due to mismatch with {batch_func_module}."
                         )
                         continue
-                    func_name = request['func_name']
+                    func_name = request["func_name"]
                     if func_name != batch_func_name:
                         logging.warning(
                             f"Skipping request with different function {func_name} in the batch due to mismatch with {batch_func_name}."
                         )
                         continue
-                    args = request.get('args', [])
+                    args = request.get("args", [])
                     for i, args in enumerate(args):
                         if i < len(batched_args):
                             batched_args[i].append(args)
@@ -225,8 +251,8 @@ class NodeFront(node_pb2_grpc.NodeServicer):
                             raise ValueError(
                                 f"Index {i} found in args of request but not in the first request's args structure."
                             )
-                    
-                    kwargs = request.get('kwargs', {})
+
+                    kwargs = request.get("kwargs", {})
                     for k, v in kwargs.items():
                         if k in batched_kwargs:
                             batched_kwargs[k].append(v)
@@ -234,11 +260,13 @@ class NodeFront(node_pb2_grpc.NodeServicer):
                             raise ValueError(
                                 f"Key '{k}' found in kwargs of request but not in the first request's kwargs structure."
                             )
-                    
-                    request_id = request['request_id']
+
+                    request_id = request["request_id"]
                     batched_ids.append(request_id)  # Collect request IDs for tracking
                 except json.JSONDecodeError as e:
-                    logging.error(f"Failed to decode request payload: {request}. Error: {e}")
+                    logging.error(
+                        f"Failed to decode request payload: {request}. Error: {e}"
+                    )
             logging.info(
                 f"[NODE]: Created batch with {len(batched_ids)} requests for function '{batch_func_name}' from module '{batch_func_module}'."
             )
@@ -249,13 +277,13 @@ class NodeFront(node_pb2_grpc.NodeServicer):
                 batched_args=batched_args,
                 batched_kwargs=batched_kwargs,
             )
-        
+
         return [make_batch(r) for r in requests]
 
 
 class Node:
-    """ sys argv:
-    
+    """sys argv:
+
     - sys.argv[0]: The parameters to init a RAG component
     - sys.argv[1]: The address of the scheduler (host:port)
     - sys.argv[2]: The Scheduler address
@@ -263,6 +291,7 @@ class Node:
     - sys.argv[4]: The max delay
     - sys.argv[5]: vllm port
     """
+
     def __init__(self):
         logging.info(f"[NODE]: Initializing node...")
         self.scheduler_address = f"{sys.argv[2]}:{utils.SCHEDULER_PORT}"
@@ -273,7 +302,7 @@ class Node:
         logging.info(f"[NODE]: vllm port is: {sys.argv[5]}")
         vllm_port = sys.argv[5]
         self.vllm_port = int(vllm_port.strip())
-        
+
         self.server, self.node_frontend, self.server_address = launch_server()
         self.initialize_component()
         self.register_server()
@@ -301,11 +330,19 @@ class Node:
             f"[NODE {self.server_address}]: Initializing component {RAGComponent}"
         )
         try:
-            logging.info(f"[NODE {self.server_address}]: original RAG component: {RAGComponent} has type: {type(RAGComponent)}")
+            logging.info(
+                f"[NODE {self.server_address}]: original RAG component: {RAGComponent} has type: {type(RAGComponent)}"
+            )
             if issubclass(RAGComponent, LangchainChatOpenAI):
-                logging.info(f"[NODE {self.server_address}]: Change ports here to {self.vllm_port}")
-                logging.info(f"[NODE {self.server_address}]: kwargs: {parameters['calling_class_init_params']}")
-                parameters["calling_class_init_params"]['kwargs']['openai_port'] = self.vllm_port
+                logging.info(
+                    f"[NODE {self.server_address}]: Change ports here to {self.vllm_port}"
+                )
+                logging.info(
+                    f"[NODE {self.server_address}]: kwargs: {parameters['calling_class_init_params']}"
+                )
+                parameters["calling_class_init_params"]["kwargs"][
+                    "openai_port"
+                ] = self.vllm_port
 
             self.rag_component = RAGComponent(
                 *parameters["calling_class_init_params"].pop("args", ()),
@@ -320,7 +357,7 @@ class Node:
             f"[NODE {self.server_address}]: Initialized component {self.rag_component}"
         )
         self.node_id = str(parameters["calling_obj_id"])
-        self.rag_name = parameters['calling_class']
+        self.rag_name = parameters["calling_class"]
 
     def register_server(self):
         with grpc.insecure_channel(self.scheduler_address) as channel:
@@ -368,27 +405,10 @@ class Node:
         )
         args = batched_requests.batched_args
         kwargs = batched_requests.batched_kwargs
-        
-        if (
-            isinstance(self.rag_component, ChromaRetriever)
-            and func_name == "query"
-            and "query_texts" not in kwargs
-            and (
-                (
-                    isinstance(args[0], str)
-                    or (
-                        isinstance(args[0], list)
-                        and all(isinstance(x, str) for x in args[0])
-                    )
-                )
-            )
-        ):
-            kwargs["query_texts"] = args.pop(0)
-
         logging.info(
             f"[NODE {self.server_address} ({self.rag_component})]: Processing batched request for function '{func_name}' with {len(batched_requests.batched_ids)} requests."
         )
-        
+
         # TODO: for now, just extract a single kwargs
         kwargs = {k: v[0] for k, v in kwargs.items()}
 
@@ -426,27 +446,34 @@ class Node:
         if isinstance(response, CallNode):
             response = response.get()
         end = time.monotonic()
-        
+
         batch_latency = end - start
 
         # if isinstance(response, list) and isinstance(
         #     response[0], RequestOutput
         # ):  # Does not work for batched requests
         #     response = response[0].outputs[0].text
-        
+
         def unpack_batch(batched_outputs):
             if not isinstance(batched_outputs, list):
                 raise ValueError(
                     f"Expected a list for batched outputs, got {type(batched_outputs)}"
                 )
-            unpacked_response = [json.dumps({
-                                                "request_id": batched_requests.batched_ids[i],  # Map back to the original request ID
-                                                "node_id": self.node_id,  # Include node_id for tracking
-                                                "output": output,
-                                                "address": self.server_address,
-                                                "proc_latency": batch_latency,
-                                            }) for i, output in enumerate(batched_outputs)]
-            
+            unpacked_response = [
+                json.dumps(
+                    {
+                        "request_id": batched_requests.batched_ids[
+                            i
+                        ],  # Map back to the original request ID
+                        "node_id": self.node_id,  # Include node_id for tracking
+                        "output": output,
+                        "address": self.server_address,
+                        "proc_latency": batch_latency,
+                    }
+                )
+                for i, output in enumerate(batched_outputs)
+            ]
+
             logging.info(
                 f"[NODE {self.server_address} ({self.rag_component})]: Finished Unpacking {len(unpacked_response)} responses from the batch."
             )
@@ -465,7 +492,6 @@ class Node:
         logging.info(
             f"[NODE {self.server_address} ({self.rag_component})]: Finished sending all unpacked results."
         )
-
 
     def process(self, request):
         start = time.monotonic()

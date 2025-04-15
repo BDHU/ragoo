@@ -165,10 +165,6 @@ if __name__ == "__main__":
     # print("Batch sizes:", batch_sizes)
     # print("Average batch times:", [avg_batch_times[size] for size in batch_sizes])
 
-
-
-
-
     query_index = 0
     request_ids = []
     experiment_start_time = time.monotonic()

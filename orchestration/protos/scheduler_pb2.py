@@ -9,32 +9,28 @@ from google.protobuf import descriptor_pool as _descriptor_pool
 from google.protobuf import runtime_version as _runtime_version
 from google.protobuf import symbol_database as _symbol_database
 from google.protobuf.internal import builder as _builder
+
 _runtime_version.ValidateProtobufRuntimeVersion(
-    _runtime_version.Domain.PUBLIC,
-    5,
-    29,
-    0,
-    '',
-    'scheduler.proto'
+    _runtime_version.Domain.PUBLIC, 5, 29, 0, "", "scheduler.proto"
 )
 # @@protoc_insertion_point(imports)
 
 _sym_db = _symbol_database.Default()
 
 
-
-
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x0fscheduler.proto\x12\tscheduler\"\x1a\n\x07Request\x12\x0f\n\x07payload\x18\x01 \x01(\t\"\x1b\n\x08Response\x12\x0f\n\x07payload\x18\x01 \x01(\t2\xf3\x02\n\tScheduler\x12\x38\n\x0bRecvRequest\x12\x12.scheduler.Request\x1a\x13.scheduler.Response\"\x00\x12\x39\n\x0cRecvResponse\x12\x12.scheduler.Request\x1a\x13.scheduler.Response\"\x00\x12;\n\x0eRegisterServer\x12\x12.scheduler.Request\x1a\x13.scheduler.Response\"\x00\x12\x33\n\x06RunRAG\x12\x12.scheduler.Request\x1a\x13.scheduler.Response\"\x00\x12>\n\x11GetRequestMetrics\x12\x12.scheduler.Request\x1a\x13.scheduler.Response\"\x00\x12?\n\x12GetSchedulerStatus\x12\x12.scheduler.Request\x1a\x13.scheduler.Response\"\x00\x62\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(
+    b'\n\x0fscheduler.proto\x12\tscheduler"\x1a\n\x07Request\x12\x0f\n\x07payload\x18\x01 \x01(\t"\x1b\n\x08Response\x12\x0f\n\x07payload\x18\x01 \x01(\t2\xb2\x03\n\tScheduler\x12\x38\n\x0bRecvRequest\x12\x12.scheduler.Request\x1a\x13.scheduler.Response"\x00\x12\x39\n\x0cRecvResponse\x12\x12.scheduler.Request\x1a\x13.scheduler.Response"\x00\x12;\n\x0eRegisterServer\x12\x12.scheduler.Request\x1a\x13.scheduler.Response"\x00\x12\x33\n\x06RunRAG\x12\x12.scheduler.Request\x1a\x13.scheduler.Response"\x00\x12>\n\x11GetRequestMetrics\x12\x12.scheduler.Request\x1a\x13.scheduler.Response"\x00\x12?\n\x12GetSchedulerStatus\x12\x12.scheduler.Request\x1a\x13.scheduler.Response"\x00\x12=\n\x10\x44umpPipelineData\x12\x12.scheduler.Request\x1a\x13.scheduler.Response"\x00\x62\x06proto3'
+)
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
-_builder.BuildTopDescriptorsAndMessages(DESCRIPTOR, 'scheduler_pb2', _globals)
+_builder.BuildTopDescriptorsAndMessages(DESCRIPTOR, "scheduler_pb2", _globals)
 if not _descriptor._USE_C_DESCRIPTORS:
-  DESCRIPTOR._loaded_options = None
-  _globals['_REQUEST']._serialized_start=30
-  _globals['_REQUEST']._serialized_end=56
-  _globals['_RESPONSE']._serialized_start=58
-  _globals['_RESPONSE']._serialized_end=85
-  _globals['_SCHEDULER']._serialized_start=88
-  _globals['_SCHEDULER']._serialized_end=459
+    DESCRIPTOR._loaded_options = None
+    _globals["_REQUEST"]._serialized_start = 30
+    _globals["_REQUEST"]._serialized_end = 56
+    _globals["_RESPONSE"]._serialized_start = 58
+    _globals["_RESPONSE"]._serialized_end = 85
+    _globals["_SCHEDULER"]._serialized_start = 88
+    _globals["_SCHEDULER"]._serialized_end = 522
 # @@protoc_insertion_point(module_scope)

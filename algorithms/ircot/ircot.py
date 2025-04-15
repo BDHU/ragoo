@@ -19,10 +19,12 @@ class IRCoTRetriever(ChromaRetriever):
         self.k = 6
 
     @ragoo.make
-    def query(
-        self, data, *args: Any, **kwargs: Mapping[str, Any]
-    ) -> List[List[str]]:
-        if isinstance(data[0], list) and len(data[0]) == 2 and isinstance(data[0][0], str):
+    def query(self, data, *args: Any, **kwargs: Mapping[str, Any]) -> List[List[str]]:
+        if (
+            isinstance(data[0], list)
+            and len(data[0]) == 2
+            and isinstance(data[0][0], str)
+        ):
             query_texts = [item[0] for item in data]
         else:
             query_texts = data[0]
@@ -87,21 +89,29 @@ class IRCoTAugmenter(Augmenter):
 
         return results
 
+
 class GenChatOpenAI(LangchainChatOpenAI):
     def __init__(self, *args: Any, **kwargs: dict[str, Any]):
         super().__init__(*args, **kwargs)
 
     @ragoo.make
     def generate(
-        self,
-        states: Mapping[str, Any],
-        *args: Any,
-        **kwargs: Mapping[str, Any]
+        self, states: Mapping[str, Any], *args: Any, **kwargs: Mapping[str, Any]
     ) -> Mapping[str, str]:
         queries = states
         results = self.llm.batch(queries, *args, **kwargs)
-        results = [(r.content, ResponseMetadata(prompt_tokens=r.usage_metadata.get('input_tokens'), completion_tokens=r.usage_metadata.get('output_tokens')).__dict__) for r in results]
+        results = [
+            (
+                r.content,
+                ResponseMetadata(
+                    prompt_tokens=r.usage_metadata.get("input_tokens"),
+                    completion_tokens=r.usage_metadata.get("output_tokens"),
+                ).__dict__,
+            )
+            for r in results
+        ]
         return results
+
 
 class IRCoT:
     def __init__(self, path: str = "./chroma_db"):
@@ -113,7 +123,7 @@ class IRCoT:
             openai_port=8000,
             max_tokens=512,
             temperature=0,
-            model="meta-llama/Llama-3.1-8B-Instruct"
+            model="meta-llama/Llama-3.1-8B-Instruct",
         )
 
     def add_docs(self, documents):
@@ -139,7 +149,6 @@ class IRCoT:
             relevant_docs = self.retriever.query([current_thought]).get()
             if verbose:
                 print(f"\nRelevant docs: {relevant_docs}")
-
             prompt = self.augmenter.generate_prompt(
                 relevant_docs, [query], [request_id]
             ).get()
@@ -151,7 +160,9 @@ class IRCoT:
             if verbose:
                 print(f"\nResponse: {response}")
 
-            current_thought = self.augmenter.add_thought(response, [request_id]).get()[0]
+            current_thought = self.augmenter.add_thought(response, [request_id]).get()[
+                0
+            ]
             if verbose:
                 print(f"\nThought: {current_thought}")
 

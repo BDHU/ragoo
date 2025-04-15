@@ -5,7 +5,7 @@ sys.path.append(os.environ["WORKSPACE_DIR"])
 
 from algorithms.ircot.ircot import IRCoT
 
-ircot = IRCoT(k=2)
+ircot = IRCoT()
 ircot.add_docs(
     [
         "The Lost Gravity was manufactured by Mack Rides.",
@@ -14,6 +14,4 @@ ircot.add_docs(
     ]
 )
 
-result = ircot(
-    "In what country was Lost Gravity manufactured?", request_id=0, steps=2
-)
+result = ircot("In what country was Lost Gravity manufactured?", steps=2, verbose=True)

@@ -9,6 +9,7 @@ service Scheduler {
     rpc RunRAG(Request) returns (Response) {}
     rpc GetRequestMetrics(Request) returns (Response) {}
     rpc GetSchedulerStatus(Request) returns (Response) {}
+    rpc DumpPipelineData(Request) returns (Response) {}
 }
 
 message Request {
