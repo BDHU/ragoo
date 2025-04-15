@@ -13,6 +13,7 @@ from concurrent import futures
 from queue import Queue
 from protos import node_pb2, node_pb2_grpc, scheduler_pb2_grpc, scheduler_pb2
 from vllm import RequestOutput
+import signal
 
 project_root = os.environ["WORKSPACE_DIR"]
 if project_root not in sys.path:
@@ -413,10 +414,27 @@ class Node:
 
         start = time.monotonic()
         try:
-            if inspect.ismethod(func):
-                response = func(*args, **kwargs)
-            else:
-                response = func(self.rag_component, *args, **kwargs)
+            # Set a timeout for function execution
+            
+            def timeout_handler(signum, frame):
+                raise TimeoutError(f"Function '{func_name}' execution timed out")
+            
+            # Set timeout to 30 seconds (adjust as needed)
+            timeout_seconds = 15
+            signal.signal(signal.SIGALRM, timeout_handler)
+            signal.alarm(timeout_seconds)
+            
+            try:
+                if inspect.ismethod(func):
+                    response = func(*args, **kwargs)
+                else:
+                    response = func(self.rag_component, *args, **kwargs)
+                # Cancel the alarm if function completes before timeout
+                signal.alarm(0)
+            except TimeoutError as te:
+                logging.error(f"[NODE {self.server_address}]: {str(te)}")
+                response = [f"Error: Function execution timed out after {timeout_seconds} seconds"] * len(batched_requests.batched_ids)
+                signal.alarm(0)
         except Exception as e:
             logging.exception(
                 f"[NODE {self.server_address} ({self.rag_component})]: Failed to process batched request: {e}"
