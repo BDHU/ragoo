@@ -105,9 +105,9 @@ def plot_line_results(x_values, series_list, x_label, y_label, filename):
 
     ax1.set_xlabel(x_label, fontsize=14)
     ax1.set_ylabel(y_label, fontsize=14)
-    ax1.tick_params(axis="both", labelsize=12)
+    ax1.tick_params(axis="both", labelsize=14)
     if len(series_list) > 1:
-        ax1.legend(fontsize=12, frameon=True, facecolor=(1, 1, 1, 0.5))
+        ax1.legend(fontsize=14, frameon=True, facecolor=(1, 1, 1, 0.5))
 
     ax1.grid(True, which="both", linestyle="--", linewidth=0.5)
 
@@ -141,7 +141,7 @@ def plot_bar_results(
         )
 
     ax1.set_xticks(x_indices)
-    ax1.set_xticklabels(x_values, fontsize=12)
+    ax1.set_xticklabels(x_values, fontsize=14)
     ax1.set_xlabel(x_label, fontsize=14)
     ax1.set_ylabel(y_label, fontsize=14)
 
@@ -153,9 +153,11 @@ def plot_bar_results(
                 facecolor=(1, 1, 1, 0.5),
                 loc="upper center",
                 bbox_to_anchor=(0.5, 1.15),
+                columnspacing=0.5,
+                ncol=len(series_list) 
             )
         else:
-            ax1.legend(fontsize=12, frameon=True, facecolor=(1, 1, 1, 0.5))
+            ax1.legend(fontsize=14, frameon=True, facecolor=(1, 1, 1, 0.5))
 
     ax1.grid(axis="y", linestyle="--", linewidth=0.5)
 

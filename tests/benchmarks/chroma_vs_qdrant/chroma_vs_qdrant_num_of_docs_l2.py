@@ -5,7 +5,6 @@ import numpy as np
 
 sys.path.append(os.environ["WORKSPACE_DIR"])
 
-import ragoo
 from data.dataloader import load_c4_articles
 from ragoo import ChromaRetriever, QdrantRetriever
 from tests.benchmarks import benchmark_utils
@@ -133,17 +132,64 @@ def run(distance, num_trials, num_queries, doc_counts, n_results, c4_dir, dim=76
         chroma_client.cleanup()
         chroma_client.recreate_collection(chroma_collection_name, random_ef)
 
+    print("\nDistance:", distance)
+    print("Number of documents:", doc_counts)
+    print("Qdrant times:", qdrant_batch_times)
+    print("Chroma times:", chroma_batch_times)
+
+    graph_results(doc_counts, qdrant_batch_times, chroma_batch_times, distance)
+
+
+def graph_results(num_of_docs, qdrant_times, chroma_times, distance):
     series_list = [
-        {"label": "Qdrant", "values": qdrant_batch_times},
-        {"label": "Chroma", "values": chroma_batch_times},
+        {"label": "Qdrant", "values": qdrant_times},
+        {"label": "Chroma", "values": chroma_times},
     ]
 
     benchmark_utils.plot_bar_results(
-        x_values=doc_counts,
+        x_values=num_of_docs,
         series_list=series_list,
         x_label="Number of documents",
-        y_label="Time (s)",
-        filename=f"results_{distance}.png",
+        y_label="Processing time (s)",
+        filename=f"chroma_vs_qdrant_{distance}_num_of_docs.png",
+    )
+
+
+def graph_qps(num_of_docs, qdrant_times, chroma_times, num_queries, distance):
+    qdrant_qps = [num_queries / time for time in qdrant_times]
+    chroma_qps = [num_queries / time for time in chroma_times]
+
+    series_list = [
+        {"label": "Qdrant", "values": qdrant_qps},
+        {"label": "Chroma", "values": chroma_qps},
+    ]
+
+    benchmark_utils.plot_bar_results(
+        x_values=num_of_docs,
+        series_list=series_list,
+        x_label="Number of documents",
+        y_label="Queries per second",
+        filename=f"chroma_vs_qdrant_{distance}_qps.png",
+    )
+
+
+def graph_per_query_latency(
+    num_of_docs, qdrant_time, chroma_times, num_queries, distance
+):
+    qdrant_per_query_latency = [time / num_queries for time in qdrant_time]
+    chroma_per_query_latency = [time / num_queries for time in chroma_times]
+
+    series_list = [
+        {"label": "Qdrant", "values": qdrant_per_query_latency},
+        {"label": "Chroma", "values": chroma_per_query_latency},
+    ]
+
+    benchmark_utils.plot_bar_results(
+        x_values=num_of_docs,
+        series_list=series_list,
+        x_label="Number of documents",
+        y_label="Per query latency (s)",
+        filename=f"chroma_vs_qdrant_{distance}_per_query_latency.png",
     )
 
 
@@ -153,9 +199,7 @@ if __name__ == "__main__":
     parser.add_argument("--num-trials", type=int, default=3)
     parser.add_argument("--num-queries", type=int, default=32)
     parser.add_argument("--n-results", type=int, default=5)
-    parser.add_argument(
-        "--distance", type=str, default="cosine", choices=["cosine", "l2"]
-    )
+    parser.add_argument("--distance", type=str, default="l2", choices=["cosine", "l2"])
     args = parser.parse_args()
 
     np.random.seed(42)

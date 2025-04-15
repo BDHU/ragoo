@@ -5,7 +5,6 @@ import numpy as np
 
 sys.path.append(os.environ["WORKSPACE_DIR"])
 
-import ragoo
 from data.dataloader import load_c4_articles
 from ragoo import ChromaRetriever, QdrantRetriever
 from tests.benchmarks import benchmark_utils
@@ -40,7 +39,6 @@ def run_chroma(client, num_trials, queries, n_results):
     sequential_processing_time = 0
 
     for _ in range(num_trials):
-
         sequential_time = benchmark_utils.chroma_sequential_query(
             client, n_results=n_results, query_embeddings=queries
         )[0]
@@ -79,28 +77,27 @@ def reset_collection_qdrant(client, collection_name, embedding_size, distance):
 
 
 def run(distance, num_trials, num_queries, n_results, c4_dir, dim=768):
-    documents = load_c4_articles(c4_dir, 40_000, processing=lambda doc: {"text": doc})
-    embeddings = np.random.random((len(documents), dim)).tolist()
+    documents = load_c4_articles(c4_dir, 50_000, processing=lambda doc: {"text": doc})
 
     qdrant_client = QdrantRetriever(host="localhost", prefer_grpc=True, timeout=None)
     qdrant_collection_name = "qdrant_n_results"
     reset_collection_qdrant(qdrant_client, qdrant_collection_name, dim, distance)
-    load_files_qdrant(qdrant_client, qdrant_collection_name, documents, embeddings)
 
     chroma_collection_name = "qdrant_n_results"
     chroma_client = ChromaRetriever(
         collection_name=chroma_collection_name,
         embedding_function=benchmark_utils.RandomEmbeddingFunction(dim),
     )
+
+    embeddings = np.random.random((len(documents), dim)).tolist()
+    load_files_qdrant(qdrant_client, qdrant_collection_name, documents, embeddings)
     load_files_chroma(chroma_client, documents, embeddings)
 
     qdrant_seq_times = []
     chroma_seq_times = []
 
-    series_list = []
-    query_embeddings = np.random.random((num_queries, dim)).tolist()
-
     for n in n_results:
+        query_embeddings = np.random.random((num_queries, dim)).tolist()
         qdrant_seq = run_qdrant(
             qdrant_client,
             qdrant_collection_name,
@@ -113,9 +110,17 @@ def run(distance, num_trials, num_queries, n_results, c4_dir, dim=768):
         chroma_seq = run_chroma(chroma_client, num_trials, query_embeddings, n)
         chroma_seq_times.append(chroma_seq)
 
+    print("Number of nearest neighbors:", n_results)
+    print("Qdrant times:", qdrant_seq_times)
+    print("Chroma times:", chroma_seq_times)
+
+    graph_results(n_results, qdrant_seq_times, chroma_seq_times)
+
+
+def graph_results(n_results, qdrant_times, chroma_times):
     series_list = [
-        {"label": "Qdrant", "values": qdrant_seq_times},
-        {"label": "Chroma", "values": chroma_seq_times},
+        {"label": "Qdrant", "values": qdrant_times},
+        {"label": "Chroma", "values": chroma_times},
     ]
 
     benchmark_utils.plot_bar_results(
@@ -123,15 +128,51 @@ def run(distance, num_trials, num_queries, n_results, c4_dir, dim=768):
         series_list=series_list,
         x_label="Number of nearest neighbors",
         y_label="Time (s)",
-        filename=f"results_n_results_seq.png",
+        filename=f"chroma_vs_qdrant_n_results.png",
+    )
+
+
+def graph_qps(n_results, qdrant_times, chroma_times, num_queries):
+    qdrant_qps = [num_queries / time for time in qdrant_times]
+    chroma_qps = [num_queries / time for time in chroma_times]
+
+    series_list = [
+        {"label": "Qdrant", "values": qdrant_qps},
+        {"label": "Chroma", "values": chroma_qps},
+    ]
+
+    benchmark_utils.plot_bar_results(
+        x_values=n_results,
+        series_list=series_list,
+        x_label="Number of nearest neighbors",
+        y_label="Queries per second",
+        filename=f"chroma_vs_qdrant_n_results_qps.png",
+    )
+
+
+def graph_per_query_latency(n_results, qdrant_times, chroma_times, num_queries):
+    qdrant_per_query = [time / num_queries for time in qdrant_times]
+    chroma_per_query = [time / num_queries for time in chroma_times]
+
+    series_list = [
+        {"label": "Qdrant", "values": qdrant_per_query},
+        {"label": "Chroma", "values": chroma_per_query},
+    ]
+
+    benchmark_utils.plot_bar_results(
+        x_values=n_results,
+        series_list=series_list,
+        x_label="Number of nearest neighbors",
+        y_label="Per-query latency (s)",
+        filename=f"chroma_vs_qdrant_n_results.png",
     )
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--c4-dir", type=str, default="/home/luis/c4/realnewslike")
-    parser.add_argument("--num-trials", type=int, default=3)
-    parser.add_argument("--num-queries", type=int, default=32)
+    parser.add_argument("--num-trials", type=int, default=100)
+    parser.add_argument("--num-queries", type=int, default=1)
     parser.add_argument("--distance", type=str, default="l2", choices=["cosine", "l2"])
     args = parser.parse_args()
 
