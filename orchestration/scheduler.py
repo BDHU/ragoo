@@ -26,15 +26,21 @@ sys.path.append(workspace_dir)
 
 from ragoo.utils import ResponseMetadata
 from ragoo.models.transform import run_to_nparray
+import sys
 
 SCHEDULER_LOG_FILENAME = f"{workspace_dir}/log/scheduler.log"
 os.makedirs(os.path.dirname(f"{workspace_dir}/log/"), exist_ok=True)
 if os.path.exists(SCHEDULER_LOG_FILENAME):
     os.remove(SCHEDULER_LOG_FILENAME)
+
+# Configure logging to both file and stderr
 logging.basicConfig(
-    filename=SCHEDULER_LOG_FILENAME,
     level=logging.INFO,
-    filemode="w",
+    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
+    handlers=[
+        logging.FileHandler(SCHEDULER_LOG_FILENAME, mode='w'),
+        logging.StreamHandler(sys.stderr)
+    ]
 )
 
 
@@ -245,9 +251,19 @@ class Scheduler:
         self._init_generation_stats()
         self._init_sys_stats()
         self._init_pipeline_stats()
-
         self.enforce_slo = ENFORCE_SLO
-        self.model = joblib.load(f"{workspace_dir}/ragoo/models/xgb_pipeline.joblib")
+        
+        try:
+            logging.info(
+                f"[SCH]: Loading model from {workspace_dir}/ragoo/models/xgb_pipeline.joblib"
+            )
+            self.model = joblib.load(f"{workspace_dir}/ragoo/models/xgb_pipeline.joblib")
+            logging.info("[SCH]: Model loaded successfully.")
+        except Exception as e:
+            self.model = None
+            logging.info(
+                f"[SCH]: Error loading model: {str(e)}. Skipping loading model. Using default SLO latency."
+            )
 
     def _init_pipeline_stats(self):
         self.pipeline_latencies = {}
@@ -484,7 +500,7 @@ class Scheduler:
             self.pipeline_latencies.get(start_pipeline_stage)
         )
 
-    def estimate_time_left(self, request, use_model=False):
+    def estimate_time_left(self, request, use_model=True):
         req_id = request["request_id"]
         try:
             if use_model:
