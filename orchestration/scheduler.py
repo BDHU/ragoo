@@ -17,8 +17,8 @@ import os
 import joblib
 
 RESPONSE_METADATA_INDEX = 1
-DEFAULT_SLO_LATENCY = 2  # seconds
-ENFORCE_SLO = True
+DEFAULT_SLO_LATENCY = 5  # seconds
+ENFORCE_SLO = False
 DEFAULT_PIPELINE_METRICS_WINDOW = 48
 
 workspace_dir = os.environ["WORKSPACE_DIR"]
@@ -36,11 +36,11 @@ if os.path.exists(SCHEDULER_LOG_FILENAME):
 # Configure logging to both file and stderr
 logging.basicConfig(
     level=logging.INFO,
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
+    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
     handlers=[
-        logging.FileHandler(SCHEDULER_LOG_FILENAME, mode='w'),
-        logging.StreamHandler(sys.stderr)
-    ]
+        logging.FileHandler(SCHEDULER_LOG_FILENAME, mode="w"),
+        logging.StreamHandler(sys.stderr),
+    ],
 )
 
 
@@ -140,15 +140,8 @@ class SchedulerFront(scheduler_pb2_grpc.SchedulerServicer):
         metrics = json.dumps(
             {
                 "times": self.id_to_time,
-                "num_requests": self.num_requests,
             }
         )
-
-        self.id_to_time = {
-            req_id: info
-            for req_id, info in self.id_to_time.items()
-            if info.get("end_time") is None
-        }
 
         return node_pb2.Response(payload=metrics)
 
@@ -230,9 +223,7 @@ class Scheduler:
 
         logging.info("[SCH]: All node servers have registered...")
 
-        number_of_nodes = len(self.scheduler_frontend.id_to_servers)
-        self.scheduler_frontend.pipeline_collector.min_nodes = number_of_nodes
-        self.scheduler_frontend.pipeline_collector.max_nodes = number_of_nodes
+        self.scheduler_frontend.pipeline_collector.max_nodes = 1
 
         self.loop_mode = len(sys.argv) > 4
         if self.loop_mode:
@@ -243,21 +234,21 @@ class Scheduler:
                 if len(sys.argv) <= 5
                 else lambda output: sys.argv[5] in str(output)
             )
-            self.scheduler_frontend.pipeline_collector.max_nodes = (
-                self.iterations * number_of_nodes
-            )
+            self.scheduler_frontend.pipeline_collector.max_nodes *= self.iterations
 
         self._init_request_metadata()
         self._init_generation_stats()
         self._init_sys_stats()
         self._init_pipeline_stats()
         self.enforce_slo = ENFORCE_SLO
-        
+
         try:
             logging.info(
                 f"[SCH]: Loading model from {workspace_dir}/ragoo/models/xgb_pipeline.joblib"
             )
-            self.model = joblib.load(f"{workspace_dir}/ragoo/models/xgb_pipeline.joblib")
+            self.model = joblib.load(
+                f"{workspace_dir}/ragoo/models/xgb_pipeline.joblib"
+            )
             logging.info("[SCH]: Model loaded successfully.")
         except Exception as e:
             self.model = None
@@ -332,14 +323,14 @@ class Scheduler:
         # Save metrics to CSV
         csv_path = f"{workspace_dir}/log/token_metrics.csv"
         write_header = not os.path.exists(csv_path)
-        
-        with open(csv_path, 'a') as f:
+
+        with open(csv_path, "a") as f:
             if write_header:
                 f.write("timestamp,tokens_per_second,seconds_per_token\n")
-            
+
             timestamp = time.time()
             f.write(f"{timestamp},{tokens_per_second:.6f},{seconds_per_token:.6f}\n")
-            
+
         return tokens_per_second, seconds_per_token
 
     def _initialize_request(self, request):
@@ -350,6 +341,11 @@ class Scheduler:
             self.scheduler_frontend.pipeline_collector.set_initial_query_length(
                 request_id, len(request["query"])
             )
+            if not self.scheduler_frontend.pipeline_collector.min_nodes:
+                min_nodes = len(self.scheduler_frontend.id_to_servers)
+                self.scheduler_frontend.pipeline_collector.min_nodes = min_nodes
+                self.scheduler_frontend.pipeline_collector.max_nodes *= min_nodes
+
         return request_id
 
     def _process_pipeline_stage(
@@ -403,7 +399,6 @@ class Scheduler:
                 self._update_generation_stats(finished_req=1)
                 self._update_violation_penalty(slo_violations=-1)
             self.update_all_pipeline_stats(request)
-
             response_meta = get_response_metadata(output)
             self._update_generation_stats(
                 prompt_tokens=response_meta.prompt_tokens,
@@ -411,7 +406,6 @@ class Scheduler:
                 finished_req=1,
             )
             self.window_total_completion_tokens += response_meta.completion_tokens
-
             self.num_finished_req += 1
             self.tokens_per_sec, self.seconds_per_tok = self.update_tokens_stats(
                 req_start_time=self.scheduler_frontend.id_to_time[request_id][
@@ -430,11 +424,9 @@ class Scheduler:
                     num_slo_violations=self.slo_violations,
                 )
             )
-
             total_time = (
                 end_time - self.scheduler_frontend.id_to_time[request_id]["start_time"]
             )
-
             self.cleanup_request_data(request)
 
             logging.info(
@@ -503,12 +495,17 @@ class Scheduler:
     def estimate_time_left(self, request, use_model=False):
         req_id = request["request_id"]
         try:
-            if use_model:
-                return self.model(
-                    run_to_nparray(
-                        self.scheduler_frontend.pipeline_collector._get_run(req_id)
-                    )
+            start_time = time.monotonic()
+            run = self.scheduler_frontend.pipeline_collector._get_run(req_id)
+            if self.model and run and run.node_times and use_model:
+
+                features = run_to_nparray(run)
+                estimated_time_left = float(self.model.predict(features)[0])
+                end_time = time.monotonic()
+                logging.info(
+                    f"[SCH]: Estimated time left for request {req_id}: {estimated_time_left:.3f} seconds. Estimate was made in {end_time - start_time} seconds."
                 )
+                return estimated_time_left
 
             req_start_time = self.scheduler_frontend.id_to_time[req_id]["start_time"]
             elapsed_time = time.monotonic() - req_start_time
@@ -525,6 +522,10 @@ class Scheduler:
                 req_start_time + elapsed_time + avg_stage_till_completion
             )
             estimated_time_left = req_ddl - estimated_completion_time
+            end_time = time.monotonic()
+            logging.info(
+                f"[SCH]: Estimated time left for request {req_id}: {estimated_time_left:.3f} seconds. Estimate was made in {end_time - start_time} seconds."
+            )
             return estimated_time_left
         except Exception as e:
             logging.error(f"[SCH]: Error while estimating request time: {e}")
@@ -625,7 +626,7 @@ class Scheduler:
                                 request
                             )  # drop only requests which aren't processed yet.
                             # req_estimated_time_left = self.estimate_time_left(request)
-                            # pass    #T TODO fow not don't do anything
+                            # pass  # TODO for now don't do anything
                             continue
                     # req_estimated_time_left = self.estimate_time_left(request)
 

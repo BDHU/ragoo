@@ -15,14 +15,14 @@ def run_to_nparray(run):
     return np.array(
         [
             run.initial_query_length,
-            run.max_intermediate_query_length[:-1],
+            run.max_intermediate_query_length[-1],
             partial_step,
-            run.node_times[:-1],
+            run.node_times[-1],
             sum(run.node_times),
             run.min_nodes_remaining,
             run.max_nodes_remaining,
         ]
-    )
+    ).reshape(1, -1)
 
 
 def main():
@@ -43,14 +43,13 @@ def main():
         max_nodes = row["max_nodes"]
         sum_time_so_far = 0.0
 
-        for i, time in enumerate(node_times[:-1]):
-            partial_step = i + 1
-            sum_time_so_far += time
-
+        for partial_step, time in enumerate(node_times):
             expanded_rows.append(
                 {
                     "initial_query_length": initial_query_length,
-                    "max_intermediate_query_length": max_intermediate_query_length[i],
+                    "max_intermediate_query_length": max_intermediate_query_length[
+                        partial_step
+                    ],
                     "partial_step": partial_step,
                     "node_time": time,
                     "sum_time_so_far": sum_time_so_far,
@@ -60,8 +59,9 @@ def main():
                 }
             )
 
+            sum_time_so_far += time
+
     expanded_df = pd.DataFrame(expanded_rows)
-    expanded_df = expanded_df.sample(frac=1).reset_index(drop=True)
     expanded_df.to_csv("expanded_pipeline_data.csv", index=False)
 
 
