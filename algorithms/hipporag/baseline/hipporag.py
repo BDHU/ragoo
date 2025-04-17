@@ -83,7 +83,7 @@ class HippoRAGAugmenter(Augmenter):
             user_prompt = ""
             for passage in passages:
                 user_prompt += f"Wikipedia Title: {passage}\n\n"
-            user_prompt += "Question: " + q + "\nThought: "
+            user_prompt += "Question: " + str(q) + "\nThought: "
             full_prompt = f"{self.generation_instruction}\n\n{user_prompt}"
             results.append(full_prompt)
 

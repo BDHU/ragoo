@@ -5,6 +5,7 @@ from sklearn.linear_model import LinearRegression
 from sklearn.metrics import mean_squared_error, r2_score, mean_absolute_error
 from sklearn.pipeline import Pipeline
 from xgboost import XGBRegressor
+import xgboost as xgb
 import joblib
 
 df = pd.read_csv(
@@ -24,7 +25,7 @@ y = df["time_left"]
 x = df.drop(columns=["time_left"])
 
 x_train, x_test, y_train, y_test = train_test_split(
-    x, y, test_size=0.2, random_state=42
+    x, y, test_size=0.1, random_state=42
 )
 
 
@@ -36,19 +37,28 @@ def eval_model(y_true, y_pred, model_name):
 
 
 # XGBoost
-use_gpu = False
-if use_gpu:
+use_gpu_for_training = True
+if use_gpu_for_training:
     import cupy as cp
+
     xgb = XGBRegressor(tree_method="hist", device="cuda")
     xgb.fit(cp.array(x_train.values), cp.array(y_train.values))
+
     xgb_preds = xgb.predict(cp.array(x_test.values))
+    xgb_preds = cp.asnumpy(xgb_preds)
+    xgb = XGBRegressor(tree_method="hist")
+    xgb.fit(x_train, y_train)
+
+    xgb_preds = xgb.predict(x_test)
 else:
     xgb = XGBRegressor(tree_method="hist")
     xgb.fit(x_train, y_train)
     xgb_preds = xgb.predict(x_test)
 
+
 eval_model(y_test, xgb_preds, "XGBoost")
-joblib.dump(xgb, "xgb_pipeline.joblib")
+booster = xgb.get_booster()
+booster.save_model("xgb_model.json")
 
 # Linear Regression
 linear_pipeline = Pipeline(

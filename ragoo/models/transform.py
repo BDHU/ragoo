@@ -25,6 +25,23 @@ def run_to_nparray(run):
     ).reshape(1, -1)
 
 
+def runs_to_np_batch(runs):
+    arr = np.zeros((len(runs), 6), dtype=np.float32)  # 6 features
+    for i, run in enumerate(runs):
+        partial = len(run.node_times)
+        arr[i, 0] = run.initial_query_length
+        arr[i, 1] = (
+            run.max_intermediate_query_length[-1]
+            if run.max_intermediate_query_length
+            else 0
+        )
+        arr[i, 2] = run.node_times[-1] if partial else 0
+        arr[i, 3] = sum(run.node_times) if partial else 0
+        arr[i, 4] = run.min_nodes_remaining
+        arr[i, 5] = run.max_nodes_remaining
+    return arr
+
+
 def main():
     df = pd.read_csv("pipeline_data.csv")
     df["node_times"] = df["node_times"].apply(ast.literal_eval)
