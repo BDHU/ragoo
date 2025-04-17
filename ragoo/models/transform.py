@@ -8,20 +8,20 @@ sys.path.append(os.environ["WORKSPACE_DIR"])
 
 
 def run_to_nparray(run):
-    """
-    Convert a run to a numpy array.
-    """
     partial_step = len(run.node_times)
+    last_node_time = run.node_times[-1] if partial_step else 0
+    sum_node_time = sum(run.node_times) if partial_step else 0
+
     return np.array(
         [
             run.initial_query_length,
             run.max_intermediate_query_length[-1],
-            partial_step,
-            run.node_times[-1],
-            sum(run.node_times),
+            last_node_time,
+            sum_node_time,
             run.min_nodes_remaining,
             run.max_nodes_remaining,
-        ]
+        ],
+        dtype=np.float32,
     ).reshape(1, -1)
 
 
@@ -50,7 +50,6 @@ def main():
                     "max_intermediate_query_length": max_intermediate_query_length[
                         partial_step
                     ],
-                    "partial_step": partial_step,
                     "node_time": time,
                     "sum_time_so_far": sum_time_so_far,
                     "min_nodes_remaining": min_nodes - partial_step,

@@ -17,7 +17,7 @@ import os
 import joblib
 
 RESPONSE_METADATA_INDEX = 1
-DEFAULT_SLO_LATENCY = 5  # seconds
+DEFAULT_SLO_LATENCY = 7  # seconds
 ENFORCE_SLO = False
 DEFAULT_PIPELINE_METRICS_WINDOW = 48
 
@@ -497,7 +497,7 @@ class Scheduler:
         try:
             start_time = time.monotonic()
             run = self.scheduler_frontend.pipeline_collector._get_run(req_id)
-            if self.model and run and run.node_times and use_model:
+            if self.model and run and use_model:
 
                 features = run_to_nparray(run)
                 estimated_time_left = float(self.model.predict(features)[0])
