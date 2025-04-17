@@ -304,7 +304,7 @@ class Scheduler:
         self.window_size = (
             20  # calculate tokens/second and seconds/token every 20 iterations
         )
-        self.window_total_completion_tokens = 0
+        self.window_total_completion_tokens = 1
         self.window_initialized = False
 
     def update_tokens_stats(self, req_start_time, req_finish_time):
@@ -394,12 +394,10 @@ class Scheduler:
             if end_time > request_slo_deadline:
                 self._update_generation_stats(slo_violations=1)
                 self._update_violation_penalty(slo_violations=1)
-                logging.info(
-                    f"[SCH]: Request {request_id} has exceeded its SLO deadline. Current time: {end_time:.4f}, SLO deadline: {request_slo_deadline:.4f}"
-                )
             else:
                 self._update_generation_stats(finished_req=1)
                 self._update_violation_penalty(slo_violations=-1)
+                
             self.update_all_pipeline_stats(request)
             response_meta = get_response_metadata(output)
             self._update_generation_stats(
@@ -409,12 +407,17 @@ class Scheduler:
             )
             self.window_total_completion_tokens += response_meta.completion_tokens
             self.num_finished_req += 1
-            self.tokens_per_sec, self.seconds_per_tok = self.update_tokens_stats(
-                req_start_time=self.scheduler_frontend.id_to_time[request_id][
-                    "start_time"
-                ],
-                req_finish_time=end_time,
-            )
+            try:
+                self.tokens_per_sec, self.seconds_per_tok = self.update_tokens_stats(
+                    req_start_time=self.scheduler_frontend.id_to_time[request_id][
+                        "start_time"
+                    ],
+                    req_finish_time=end_time,
+                )
+            except ZeroDivisionError:
+                logging.error(
+                    f"[SCH]: Division by zero error while calculating tokens per second. Skipping update."
+                )
             self.scheduler_frontend.update_scheduler_status(
                 SchedulerStatus(
                     total_prompt_tokens=self.total_prompt_tokens,
@@ -430,10 +433,6 @@ class Scheduler:
                 end_time - self.scheduler_frontend.id_to_time[request_id]["start_time"]
             )
             self.cleanup_request_data(request)
-
-            logging.info(
-                f"[SCH]: Finished request {request_id} in {total_time:.4f} seconds. Output: {output}"
-            )
 
     def slo_ok(self, request_info):
         return self.slo_violation_penalty <= 0
@@ -465,7 +464,7 @@ class Scheduler:
             )
             self.cleanup_request_data(request_info)
             # only drop requests that haven't been processed yet
-            logging.info(f"[SCH]: Dropped new request {req_id} due to SLO violation.")
+            # logging.info(f"[SCH]: Dropped new request {req_id} due to SLO violation.")
         except Exception as e:
             logging.error(f"[SCH]: Error while dropping request: {e}")
 
@@ -593,17 +592,11 @@ class Scheduler:
         try:
             req_id = request["request_id"]
             pipeline_stage = self.id_to_pipeline_stage.get(req_id, None)
-            logging.info(
-                f"[SCH]: is_new_request Request {req_id} has pipeline stage {pipeline_stage}"
-            )
             if pipeline_stage is None:
-                logging.info(f"[SCH]: Request {req_id} is new")
                 return True
             if pipeline_stage <= 0 and not self.loop_mode:
-                logging.info(f"[SCH]: Request {req_id} is new")
                 return True
             if pipeline_stage <= 0 and self.loop_mode and self.id_to_count[req_id] == 1:
-                logging.info(f"[SCH]: Request {req_id} is new")
                 return True
             return False
         except Exception as e:
@@ -611,72 +604,96 @@ class Scheduler:
 
     def run(self, use_model=False):
         logging.info(f"[SCH]: Using model={use_model}")
-        while True:
-            requests = self.scheduler_frontend.return_requests()
-            if not requests:
-                continue
+        csv_path = f"{workspace_dir}/log/request_processing_times.csv"
+        write_header = not os.path.exists(csv_path)
+        with open(csv_path, 'a') as f:
+            while True:
+                requests = self.scheduler_frontend.return_requests()
+                if not requests:
+                    continue
 
-            if use_model and self.model:
-                time_predictions = self.batched_estimate_time_left(requests)
-            else:
-                time_predictions = repeat(None)
+                if use_model and self.model:
+                    time_predictions = self.batched_estimate_time_left(requests)
+                else:
+                    time_predictions = repeat(None)
 
-            for request, req_estimated_time_left in zip(requests, time_predictions):
-                request_id = self._initialize_request(request)
-                self.id_to_pipeline_stage[request_id] += 1
-                pipeline_stage = self.id_to_pipeline_stage[request_id]
+                for request, req_estimated_time_left in zip(requests, time_predictions):
+                    req_start = time.monotonic()
+                    request_id = self._initialize_request(request)
+                    self.id_to_pipeline_stage[request_id] += 1
+                    pipeline_stage = self.id_to_pipeline_stage[request_id]
 
-                # update pipeline_start_time in id_to_time
-                pipeline_start_time = time.monotonic()
-                request_pipeline_start_time = self.scheduler_frontend.id_to_time[
-                    request_id
-                ]["pipeline_start_time"]
-                request_pipeline_start_time[pipeline_stage] = pipeline_start_time
+                    # update pipeline_start_time in id_to_time
+                    pipeline_start_time = time.monotonic()
+                    request_pipeline_start_time = self.scheduler_frontend.id_to_time[
+                        request_id
+                    ]["pipeline_start_time"]
+                    request_pipeline_start_time[pipeline_stage] = pipeline_start_time
 
-                if self.enforce_slo:
-                    if not self.slo_ok(request):
+                    if self.enforce_slo:
+                        if not self.slo_ok(request):
+                            # logging.info(
+                            #     f"[SCH]: SLO violation detected for with penalty {self.slo_violation_penalty}"
+                            # )
+                            if self._is_new_request(request):
+                                self.drop_request(
+                                    request
+                                )  # drop only requests which aren't processed yet.
+                                # req_estimated_time_left = self.estimate_time_left(request)
+                                # pass    #T TODO fow not don't do anything
+                                # Log and save request processing time to CSV
+                                req_end = time.monotonic()
+                                processing_time = req_end - req_start
+                                
+                                # Save to CSV file
+                                csv_path = f"{workspace_dir}/log/request_processing_times.csv"
+                                write_header = not os.path.exists(csv_path)
+                                
+                                # with open(csv_path, 'a') as f:
+                                if write_header:
+                                    f.write("timestamp,request_id,processing_time\n")
+                                timestamp = time.time()
+                                f.write(f"{timestamp},{request_id},{processing_time:.6f}\n")
+                                continue
+
+                    # get already elapsed time
+                    # estimate time till completion
+                    if not req_estimated_time_left or not use_model:
+                        req_estimated_time_left = self.estimate_time_left(request)
+
+                    try:
+                        if pipeline_stage >= len(self.computation_graph):
+                            self._handle_completed_request(request, request_id)
+                        else:
+                            # TODO: tentative plan: instead of calling process() immediately, for each component
+                            # in one stage, we define the batch size and allocate a bin for each component,
+                            # whenever, a bin is filled, the process is triggered!
+                            # last, if all requests are exaughsted, we submit all request from all bins that haven't reached
+                            # their max batch sizes. (alternatively, we can use a timeout?)
+                            self._process_pipeline_stage(
+                                request,
+                                request_id,
+                                pipeline_stage,
+                                req_estimated_time_left,
+                            )
+                        req_end = time.monotonic()
+                        processing_time = req_end - req_start
                         logging.info(
-                            f"[SCH]: SLO violation detected for with penalty {self.slo_violation_penalty}"
+                            f"[SCH]: Request {request_id} took {processing_time:.4f} seconds to process"
                         )
-                        if self._is_new_request(request):
-                            self.drop_request(
-                                request
-                            )  # drop only requests which aren't processed yet.
-                            # req_estimated_time_left = self.estimate_time_left(request)
-                            # pass  # TODO for now don't do anything
-                            continue
-                    # req_estimated_time_left = self.estimate_time_left(request)
-
-                # get already elapsed time
-                # estimate time till completion
-                if not req_estimated_time_left or not use_model:
-                    req_estimated_time_left = self.estimate_time_left(request)
-
-                logging.info(
-                    f"[SCH]: request_id: {request_id}, pipeline_stage: {pipeline_stage}"
-                )
-                logging.info(
-                    f"[SCH]: Computation graph length: {len(self.computation_graph)}"
-                )
-
-                try:
-                    if pipeline_stage >= len(self.computation_graph):
-                        self._handle_completed_request(request, request_id)
-                    else:
-                        # TODO: tentative plan: instead of calling process() immediately, for each component
-                        # in one stage, we define the batch size and allocate a bin for each component,
-                        # whenever, a bin is filled, the process is triggered!
-                        # last, if all requests are exaughsted, we submit all request from all bins that haven't reached
-                        # their max batch sizes. (alternatively, we can use a timeout?)
-                        self._process_pipeline_stage(
-                            request,
-                            request_id,
-                            pipeline_stage,
-                            req_estimated_time_left,
-                        )
-                except Exception as e:
-                    logging.error(f"[SCH]: Error while processing request: {e}")
-                    exit()
+                        
+                        # Save to CSV file
+                        csv_path = f"{workspace_dir}/log/request_processing_times.csv"
+                        write_header = not os.path.exists(csv_path)
+                        
+                        # with open(csv_path, 'a') as f:
+                        if write_header:
+                            f.write("timestamp,request_id,processing_time\n")
+                        timestamp = time.time()
+                        f.write(f"{timestamp},{request_id},{processing_time:.6f}\n")
+                    except Exception as e:
+                        logging.error(f"[SCH]: Error while processing request: {e}")
+                        exit()
 
     def _format_request(
         self,
@@ -721,22 +738,23 @@ class Scheduler:
         req_estimated_time_left,
     ):
         addresses = self._get_addresses(str(operation["calling_obj_id"]))
-        logging.info(
-            f"[SCH]: Processing stage {self.id_to_pipeline_stage[request_id]} for request {request_id} on addresses {addresses}",
-        )
+        # logging.info(
+        #     f"[SCH]: Processing stage {self.id_to_pipeline_stage[request_id]} for request {request_id} on addresses {addresses}",
+        # )
         for address in addresses:
-            with grpc.insecure_channel(address) as channel:
-                stub = node_pb2_grpc.NodeStub(channel)
-                request_payload = self._format_request(
-                    request_id, prev, parameters, operation, req_estimated_time_left
-                )
-                self.scheduler_frontend.node_request_times[request_id] = (
-                    time.monotonic()
-                )
-                stub.RecvRequest(node_pb2.Request(payload=request_payload))
-                logging.info(
-                    f"[SCH]: Sent request to {address} with for request_id {request_id}",
-                )
+            stub = self.scheduler_frontend.lb.address_to_stub.get(address)
+            # with grpc.insecure_channel(address) as channel:
+            #     stub = node_pb2_grpc.NodeStub(channel)
+            request_payload = self._format_request(
+                request_id, prev, parameters, operation, req_estimated_time_left
+            )
+            self.scheduler_frontend.node_request_times[request_id] = (
+                time.monotonic()
+            )
+            stub.RecvRequest(node_pb2.Request(payload=request_payload))
+            logging.info(
+                f"[SCH]: Sent request to {address} with for request_id {request_id}",
+            )
 
 
 def launch_server() -> Tuple[grpc.Server, SchedulerFront]:

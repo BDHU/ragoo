@@ -360,9 +360,12 @@ class Node:
         self.rag_name = parameters["calling_class"]
 
     def register_server(self):
-        with grpc.insecure_channel(self.scheduler_address) as channel:
-            stub = scheduler_pb2_grpc.SchedulerStub(channel)
-            stub.RegisterServer(
+        self.channel = grpc.insecure_channel(self.scheduler_address)
+        self.stub = scheduler_pb2_grpc.SchedulerStub(self.channel)
+        # with grpc.insecure_channel(self.scheduler_address) as channel:
+        #     stub = scheduler_pb2_grpc.SchedulerStub(channel)
+        try:
+            self.stub.RegisterServer(
                 scheduler_pb2.Request(
                     payload=json.dumps(
                         {
@@ -375,6 +378,10 @@ class Node:
             )
             logging.info(
                 f"[NODE {self.server_address}] ({self.rag_component}): Registered with scheduler"
+            )
+        except grpc.RpcError as e:
+            logging.error(
+                f"[NODE {self.server_address}] ({self.rag_component}): Failed to register with scheduler: {e}"
             )
 
     def run(self):
@@ -479,16 +486,16 @@ class Node:
             )
             return unpacked_response
 
-        with grpc.insecure_channel(self.scheduler_address) as channel:
-            stub = scheduler_pb2_grpc.SchedulerStub(channel)
-            unpacked_outputs = unpack_batch(response)
-            for i, response_payload in enumerate(unpacked_outputs):
-                try:
-                    stub.RecvResponse(scheduler_pb2.Request(payload=response_payload))
-                except Exception as e:
-                    logging.exception(
-                        f"[NODE {self.server_address} ({self.rag_component})]: Failed to send response for request ID: {i}. Error: {e}"
-                    )
+        # with grpc.insecure_channel(self.scheduler_address) as channel:
+        #     stub = scheduler_pb2_grpc.SchedulerStub(channel)
+        unpacked_outputs = unpack_batch(response)
+        for i, response_payload in enumerate(unpacked_outputs):
+            try:
+                self.stub.RecvResponse(scheduler_pb2.Request(payload=response_payload))
+            except Exception as e:
+                logging.exception(
+                    f"[NODE {self.server_address} ({self.rag_component})]: Failed to send response for request ID: {i}. Error: {e}"
+                )
         logging.info(
             f"[NODE {self.server_address} ({self.rag_component})]: Finished sending all unpacked results."
         )
