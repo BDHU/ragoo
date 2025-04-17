@@ -1,4 +1,6 @@
+from itertools import repeat
 import json
+import multiprocessing
 import grpc
 import sys
 import time
@@ -14,10 +16,12 @@ from typing import Any
 from feature_extractor import PipelineDataCollector
 import logging
 import os
-import joblib
+import numpy as np
+import treelite.gtil
+from treelite.frontend import load_xgboost_model
 
 RESPONSE_METADATA_INDEX = 1
-DEFAULT_SLO_LATENCY = 7  # seconds
+DEFAULT_SLO_LATENCY = 11  # seconds
 ENFORCE_SLO = False
 DEFAULT_PIPELINE_METRICS_WINDOW = 48
 
@@ -25,7 +29,7 @@ workspace_dir = os.environ["WORKSPACE_DIR"]
 sys.path.append(workspace_dir)
 
 from ragoo.utils import ResponseMetadata
-from ragoo.models.transform import run_to_nparray
+from ragoo.models.transform import runs_to_np_batch
 import sys
 
 SCHEDULER_LOG_FILENAME = f"{workspace_dir}/log/scheduler.log"
@@ -243,13 +247,11 @@ class Scheduler:
         self.enforce_slo = ENFORCE_SLO
 
         try:
-            logging.info(
-                f"[SCH]: Loading model from {workspace_dir}/ragoo/models/xgb_pipeline.joblib"
-            )
-            self.model = joblib.load(
-                f"{workspace_dir}/ragoo/models/xgb_pipeline.joblib"
-            )
-            logging.info("[SCH]: Model loaded successfully.")
+            model_path = f"{workspace_dir}/ragoo/models/xgb_model.json"
+            self.model = load_xgboost_model(model_path)
+            self.n_threads = multiprocessing.cpu_count() // 4
+
+            logging.info(f"[SCH]: Model loaded successfully from {model_path}.")
         except Exception as e:
             self.model = None
             logging.info(
@@ -342,7 +344,7 @@ class Scheduler:
                 request_id, len(request["query"])
             )
             if not self.scheduler_frontend.pipeline_collector.min_nodes:
-                min_nodes = len(self.scheduler_frontend.id_to_servers)
+                min_nodes = len(request["parameters"])
                 self.scheduler_frontend.pipeline_collector.min_nodes = min_nodes
                 self.scheduler_frontend.pipeline_collector.max_nodes *= min_nodes
 
@@ -492,20 +494,26 @@ class Scheduler:
             self.pipeline_latencies.get(start_pipeline_stage)
         )
 
-    def estimate_time_left(self, request, use_model=False):
+    def batched_estimate_time_left(self, requests: list):
+        start_time = time.monotonic()
+        runs = [
+            self.scheduler_frontend.pipeline_collector._get_run(
+                self._initialize_request(r)
+            )
+            for r in requests
+        ]
+
+        arr = runs_to_np_batch(runs).astype(np.float32)
+        pred_np = treelite.gtil.predict(self.model, data=arr, nthread=self.n_threads, pred_margin=False)
+        flat_preds = pred_np[:, 0, 0].tolist()
+        elapsed = time.monotonic() - start_time
+        logging.info(f"[SCH]: Estimated times: {flat_preds}. Done in {elapsed:.4f}s.")
+        return flat_preds
+
+    def estimate_time_left(self, request):
         req_id = request["request_id"]
         try:
             start_time = time.monotonic()
-            run = self.scheduler_frontend.pipeline_collector._get_run(req_id)
-            if self.model and run and use_model:
-
-                features = run_to_nparray(run)
-                estimated_time_left = float(self.model.predict(features)[0])
-                end_time = time.monotonic()
-                logging.info(
-                    f"[SCH]: Estimated time left for request {req_id}: {estimated_time_left:.3f} seconds. Estimate was made in {end_time - start_time} seconds."
-                )
-                return estimated_time_left
 
             req_start_time = self.scheduler_frontend.id_to_time[req_id]["start_time"]
             elapsed_time = time.monotonic() - req_start_time
@@ -601,10 +609,19 @@ class Scheduler:
         except Exception as e:
             logging.error(f"[SCH]: Error while checking if request is new: {e}")
 
-    def run(self):
+    def run(self, use_model=False):
+        logging.info(f"[SCH]: Using model={use_model}")
         while True:
             requests = self.scheduler_frontend.return_requests()
-            for request in requests:
+            if not requests:
+                continue
+
+            if use_model and self.model:
+                time_predictions = self.batched_estimate_time_left(requests)
+            else:
+                time_predictions = repeat(None)
+
+            for request, req_estimated_time_left in zip(requests, time_predictions):
                 request_id = self._initialize_request(request)
                 self.id_to_pipeline_stage[request_id] += 1
                 pipeline_stage = self.id_to_pipeline_stage[request_id]
@@ -632,7 +649,8 @@ class Scheduler:
 
                 # get already elapsed time
                 # estimate time till completion
-                req_estimated_time_left = self.estimate_time_left(request)
+                if not req_estimated_time_left or not use_model:
+                    req_estimated_time_left = self.estimate_time_left(request)
 
                 logging.info(
                     f"[SCH]: request_id: {request_id}, pipeline_stage: {pipeline_stage}"
