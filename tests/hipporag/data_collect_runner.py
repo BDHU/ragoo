@@ -94,7 +94,7 @@ def warmup(stub):
 
 def parse_args():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--max_queries", type=int, default=None)
+    parser.add_argument("--max_queries", type=int, default=10_000)
     parser.add_argument("--dump_pipeline_data", default=True)
     parser.add_argument("--scheduler_address", type=str, default="localhost")
     return parser.parse_args()

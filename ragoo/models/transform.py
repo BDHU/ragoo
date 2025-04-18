@@ -8,21 +8,38 @@ sys.path.append(os.environ["WORKSPACE_DIR"])
 
 
 def run_to_nparray(run):
-    """
-    Convert a run to a numpy array.
-    """
     partial_step = len(run.node_times)
+    last_node_time = run.node_times[-1] if partial_step else 0
+    sum_node_time = sum(run.node_times) if partial_step else 0
+
     return np.array(
         [
             run.initial_query_length,
-            run.max_intermediate_query_length[:-1],
-            partial_step,
-            run.node_times[:-1],
-            sum(run.node_times),
+            run.max_intermediate_query_length[-1],
+            last_node_time,
+            sum_node_time,
             run.min_nodes_remaining,
             run.max_nodes_remaining,
-        ]
-    )
+        ],
+        dtype=np.float32,
+    ).reshape(1, -1)
+
+
+def runs_to_np_batch(runs):
+    arr = np.zeros((len(runs), 6), dtype=np.float32)  # 6 features
+    for i, run in enumerate(runs):
+        partial = len(run.node_times)
+        arr[i, 0] = run.initial_query_length
+        arr[i, 1] = (
+            run.max_intermediate_query_length[-1]
+            if run.max_intermediate_query_length
+            else 0
+        )
+        arr[i, 2] = run.node_times[-1] if partial else 0
+        arr[i, 3] = sum(run.node_times) if partial else 0
+        arr[i, 4] = run.min_nodes_remaining
+        arr[i, 5] = run.max_nodes_remaining
+    return arr
 
 
 def main():
@@ -43,15 +60,13 @@ def main():
         max_nodes = row["max_nodes"]
         sum_time_so_far = 0.0
 
-        for i, time in enumerate(node_times[:-1]):
-            partial_step = i + 1
-            sum_time_so_far += time
-
+        for partial_step, time in enumerate(node_times):
             expanded_rows.append(
                 {
                     "initial_query_length": initial_query_length,
-                    "max_intermediate_query_length": max_intermediate_query_length[i],
-                    "partial_step": partial_step,
+                    "max_intermediate_query_length": max_intermediate_query_length[
+                        partial_step
+                    ],
                     "node_time": time,
                     "sum_time_so_far": sum_time_so_far,
                     "min_nodes_remaining": min_nodes - partial_step,
@@ -60,8 +75,9 @@ def main():
                 }
             )
 
+            sum_time_so_far += time
+
     expanded_df = pd.DataFrame(expanded_rows)
-    expanded_df = expanded_df.sample(frac=1).reset_index(drop=True)
     expanded_df.to_csv("expanded_pipeline_data.csv", index=False)
 
 

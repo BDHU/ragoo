@@ -83,7 +83,7 @@ class HippoRAGAugmenter(Augmenter):
             user_prompt = ""
             for passage in passages:
                 user_prompt += f"Wikipedia Title: {passage}\n\n"
-            user_prompt += "Question: " + q + "\nThought: "
+            user_prompt += "Question: " + str(q) + "\nThought: "
             full_prompt = f"{self.generation_instruction}\n\n{user_prompt}"
             results.append(full_prompt)
 
@@ -98,6 +98,7 @@ class HippoRAGGenerator(VLLM):
     def extract_entities(self, prompts):
         sampling_params = SamplingParams(
             temperature=0.0,
+            min_tokens=1,
             max_tokens=300,
             stop=["\n\n"],
         )
@@ -114,7 +115,11 @@ class HippoRAGGenerator(VLLM):
         """
         Generate text from the vLLM model. All params forwarded to vllm.LLM.generate.
         """
-        output = self.llm.generate(*args, use_tqdm=False, **kwargs)
+        sampling_params = SamplingParams(
+            temperature=0.0,
+            min_tokens=1,
+        )
+        output = self.llm.generate(*args, sampling_params, use_tqdm=False, **kwargs)
         if isinstance(output, RequestOutput):
             completion_text = output.outputs[0].text
             total_completion_tokens = len(output.outputs[0].token_ids)

@@ -16,6 +16,9 @@ class PipelineDataCollector:
             self.min_nodes_remaining = None
             self.max_nodes_remaining = None
 
+        def __str__(self):
+            return f"PipelineRunTracker(initial_query_length={self.initial_query_length}, last_node_time={self.last_node_time}, completion_time={self.completion_time}, max_intermediate_query_length={self.max_intermediate_query_length}, node_times={self.node_times}, min_nodes_remaining={self.min_nodes_remaining}, max_nodes_remaining={self.max_nodes_remaining})"
+
         def to_dict(self, min_nodes, max_nodes):
             return {
                 "initial_query_length": self.initial_query_length,

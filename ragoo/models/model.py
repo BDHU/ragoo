@@ -1,60 +1,32 @@
 import pandas as pd
-import numpy as np
-from sklearn.model_selection import train_test_split, RandomizedSearchCV
+from sklearn.model_selection import train_test_split
 from sklearn.preprocessing import StandardScaler
 from sklearn.linear_model import LinearRegression
 from sklearn.metrics import mean_squared_error, r2_score, mean_absolute_error
 from sklearn.pipeline import Pipeline
-from scipy.stats import uniform, randint
 from xgboost import XGBRegressor
+import xgboost as xgb
 import joblib
 
-df = pd.read_csv("expanded_pipeline_data.csv")
+df = pd.read_csv(
+    "expanded_pipeline_data.csv",
+    dtype={
+        "initial_query_length": "int",
+        "max_intermediate_query_length": "int",
+        "node_time": "float",
+        "sum_time_so_far": "float",
+        "min_nodes_remaining": "int",
+        "max_nodes_remaining": "int",
+        "time_left": "float",
+    },
+)
 
 y = df["time_left"]
 x = df.drop(columns=["time_left"])
 
 x_train, x_test, y_train, y_test = train_test_split(
-    x, y, test_size=0.2, random_state=42
+    x, y, test_size=0.1, random_state=42
 )
-
-# Linear Regression pipeline
-linear_pipeline = Pipeline(
-    [("scaler", StandardScaler()), ("linear", LinearRegression())]
-)
-
-linear_pipeline.fit(x_train, y_train)
-lr_preds = linear_pipeline.predict(x_test)
-
-# XGBoost pipeline
-xg_pipeline = Pipeline(
-    [("xgb", XGBRegressor(objective="reg:squarederror", random_state=42))]
-)
-
-param_dist = {
-    "xgb__n_estimators": randint(100, 500),
-    "xgb__max_depth": randint(3, 15),
-    "xgb__learning_rate": uniform(0.005, 0.3),
-    "xgb__subsample": uniform(0.5, 0.5),
-    "xgb__colsample_bytree": uniform(0.5, 0.5),
-    "xgb__reg_alpha": uniform(0, 1),
-    "xgb__reg_lambda": uniform(0, 1),
-}
-
-random_search = RandomizedSearchCV(
-    xg_pipeline,
-    param_distributions=param_dist,
-    n_iter=30,
-    scoring="r2",
-    cv=5,
-    verbose=1,
-    n_jobs=-1,
-    random_state=42,
-)
-
-random_search.fit(x_train, y_train)
-best_model = random_search.best_estimator_
-xgb_preds = best_model.predict(x_test)
 
 
 def eval_model(y_true, y_pred, model_name):
@@ -64,8 +36,37 @@ def eval_model(y_true, y_pred, model_name):
     print(f"R^2 Score: {r2_score(y_true, y_pred)}\n")
 
 
-eval_model(y_test, lr_preds, "Linear Regression")
-eval_model(y_test, xgb_preds, "XGBoost")
+# XGBoost
+use_gpu_for_training = True
+if use_gpu_for_training:
+    import cupy as cp
 
-joblib.dump(best_model, "xgb_pipeline.joblib")
+    xgb = XGBRegressor(tree_method="hist", device="cuda")
+    xgb.fit(cp.array(x_train.values), cp.array(y_train.values))
+
+    xgb_preds = xgb.predict(cp.array(x_test.values))
+    xgb_preds = cp.asnumpy(xgb_preds)
+    xgb = XGBRegressor(tree_method="hist")
+    xgb.fit(x_train, y_train)
+
+    xgb_preds = xgb.predict(x_test)
+else:
+    xgb = XGBRegressor(tree_method="hist")
+    xgb.fit(x_train, y_train)
+    xgb_preds = xgb.predict(x_test)
+
+
+eval_model(y_test, xgb_preds, "XGBoost")
+booster = xgb.get_booster()
+booster.save_model("xgb_model.json")
+
+# Linear Regression
+linear_pipeline = Pipeline(
+    [("scaler", StandardScaler()), ("linear", LinearRegression())]
+)
+
+linear_pipeline.fit(x_train, y_train)
+lr_preds = linear_pipeline.predict(x_test)
+
+eval_model(y_test, lr_preds, "Linear Regression")
 joblib.dump(linear_pipeline, "linear_pipeline.joblib")

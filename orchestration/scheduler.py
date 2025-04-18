@@ -1,4 +1,6 @@
+from itertools import repeat
 import json
+import multiprocessing
 import grpc
 import sys
 import time
@@ -14,18 +16,20 @@ from typing import Any
 from feature_extractor import PipelineDataCollector
 import logging
 import os
-import joblib
+import numpy as np
+import treelite.gtil
+from treelite.frontend import load_xgboost_model
 
 RESPONSE_METADATA_INDEX = 1
-DEFAULT_SLO_LATENCY = 2  # seconds
-ENFORCE_SLO = True
+DEFAULT_SLO_LATENCY = 11  # seconds
+ENFORCE_SLO = False
 DEFAULT_PIPELINE_METRICS_WINDOW = 48
 
 workspace_dir = os.environ["WORKSPACE_DIR"]
 sys.path.append(workspace_dir)
 
 from ragoo.utils import ResponseMetadata
-from ragoo.models.transform import run_to_nparray
+from ragoo.models.transform import runs_to_np_batch
 import sys
 
 SCHEDULER_LOG_FILENAME = f"{workspace_dir}/log/scheduler.log"
@@ -36,11 +40,11 @@ if os.path.exists(SCHEDULER_LOG_FILENAME):
 # Configure logging to both file and stderr
 logging.basicConfig(
     level=logging.INFO,
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
+    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
     handlers=[
-        logging.FileHandler(SCHEDULER_LOG_FILENAME, mode='w'),
-        logging.StreamHandler(sys.stderr)
-    ]
+        logging.FileHandler(SCHEDULER_LOG_FILENAME, mode="w"),
+        logging.StreamHandler(sys.stderr),
+    ],
 )
 
 
@@ -140,15 +144,8 @@ class SchedulerFront(scheduler_pb2_grpc.SchedulerServicer):
         metrics = json.dumps(
             {
                 "times": self.id_to_time,
-                "num_requests": self.num_requests,
             }
         )
-
-        self.id_to_time = {
-            req_id: info
-            for req_id, info in self.id_to_time.items()
-            if info.get("end_time") is None
-        }
 
         return node_pb2.Response(payload=metrics)
 
@@ -230,9 +227,7 @@ class Scheduler:
 
         logging.info("[SCH]: All node servers have registered...")
 
-        number_of_nodes = len(self.scheduler_frontend.id_to_servers)
-        self.scheduler_frontend.pipeline_collector.min_nodes = number_of_nodes
-        self.scheduler_frontend.pipeline_collector.max_nodes = number_of_nodes
+        self.scheduler_frontend.pipeline_collector.max_nodes = 1
 
         self.loop_mode = len(sys.argv) > 4
         if self.loop_mode:
@@ -243,22 +238,20 @@ class Scheduler:
                 if len(sys.argv) <= 5
                 else lambda output: sys.argv[5] in str(output)
             )
-            self.scheduler_frontend.pipeline_collector.max_nodes = (
-                self.iterations * number_of_nodes
-            )
+            self.scheduler_frontend.pipeline_collector.max_nodes *= self.iterations
 
         self._init_request_metadata()
         self._init_generation_stats()
         self._init_sys_stats()
         self._init_pipeline_stats()
         self.enforce_slo = ENFORCE_SLO
-        
+
         try:
-            logging.info(
-                f"[SCH]: Loading model from {workspace_dir}/ragoo/models/xgb_pipeline.joblib"
-            )
-            self.model = joblib.load(f"{workspace_dir}/ragoo/models/xgb_pipeline.joblib")
-            logging.info("[SCH]: Model loaded successfully.")
+            model_path = f"{workspace_dir}/ragoo/models/xgb_model.json"
+            self.model = load_xgboost_model(model_path)
+            self.n_threads = multiprocessing.cpu_count() // 4
+
+            logging.info(f"[SCH]: Model loaded successfully from {model_path}.")
         except Exception as e:
             self.model = None
             logging.info(
@@ -332,14 +325,14 @@ class Scheduler:
         # Save metrics to CSV
         csv_path = f"{workspace_dir}/log/token_metrics.csv"
         write_header = not os.path.exists(csv_path)
-        
-        with open(csv_path, 'a') as f:
+
+        with open(csv_path, "a") as f:
             if write_header:
                 f.write("timestamp,tokens_per_second,seconds_per_token\n")
-            
+
             timestamp = time.time()
             f.write(f"{timestamp},{tokens_per_second:.6f},{seconds_per_token:.6f}\n")
-            
+
         return tokens_per_second, seconds_per_token
 
     def _initialize_request(self, request):
@@ -350,6 +343,11 @@ class Scheduler:
             self.scheduler_frontend.pipeline_collector.set_initial_query_length(
                 request_id, len(request["query"])
             )
+            if not self.scheduler_frontend.pipeline_collector.min_nodes:
+                min_nodes = len(request["parameters"])
+                self.scheduler_frontend.pipeline_collector.min_nodes = min_nodes
+                self.scheduler_frontend.pipeline_collector.max_nodes *= min_nodes
+
         return request_id
 
     def _process_pipeline_stage(
@@ -401,7 +399,6 @@ class Scheduler:
                 self._update_violation_penalty(slo_violations=-1)
                 
             self.update_all_pipeline_stats(request)
-
             response_meta = get_response_metadata(output)
             self._update_generation_stats(
                 prompt_tokens=response_meta.prompt_tokens,
@@ -409,7 +406,6 @@ class Scheduler:
                 finished_req=1,
             )
             self.window_total_completion_tokens += response_meta.completion_tokens
-
             self.num_finished_req += 1
             try:
                 self.tokens_per_sec, self.seconds_per_tok = self.update_tokens_stats(
@@ -433,11 +429,9 @@ class Scheduler:
                     num_slo_violations=self.slo_violations,
                 )
             )
-
             total_time = (
                 end_time - self.scheduler_frontend.id_to_time[request_id]["start_time"]
             )
-
             self.cleanup_request_data(request)
 
     def slo_ok(self, request_info):
@@ -499,15 +493,26 @@ class Scheduler:
             self.pipeline_latencies.get(start_pipeline_stage)
         )
 
-    def estimate_time_left(self, request, use_model=False):
+    def batched_estimate_time_left(self, requests: list):
+        start_time = time.monotonic()
+        runs = [
+            self.scheduler_frontend.pipeline_collector._get_run(
+                self._initialize_request(r)
+            )
+            for r in requests
+        ]
+
+        arr = runs_to_np_batch(runs).astype(np.float32)
+        pred_np = treelite.gtil.predict(self.model, data=arr, nthread=self.n_threads, pred_margin=False)
+        flat_preds = pred_np[:, 0, 0].tolist()
+        elapsed = time.monotonic() - start_time
+        logging.info(f"[SCH]: Estimated times: {flat_preds}. Done in {elapsed:.4f}s.")
+        return flat_preds
+
+    def estimate_time_left(self, request):
         req_id = request["request_id"]
         try:
-            if use_model:
-                return self.model(
-                    run_to_nparray(
-                        self.scheduler_frontend.pipeline_collector._get_run(req_id)
-                    )
-                )
+            start_time = time.monotonic()
 
             req_start_time = self.scheduler_frontend.id_to_time[req_id]["start_time"]
             elapsed_time = time.monotonic() - req_start_time
@@ -524,6 +529,10 @@ class Scheduler:
                 req_start_time + elapsed_time + avg_stage_till_completion
             )
             estimated_time_left = req_ddl - estimated_completion_time
+            end_time = time.monotonic()
+            logging.info(
+                f"[SCH]: Estimated time left for request {req_id}: {estimated_time_left:.3f} seconds. Estimate was made in {end_time - start_time} seconds."
+            )
             return estimated_time_left
         except Exception as e:
             logging.error(f"[SCH]: Error while estimating request time: {e}")
@@ -593,13 +602,22 @@ class Scheduler:
         except Exception as e:
             logging.error(f"[SCH]: Error while checking if request is new: {e}")
 
-    def run(self):
+    def run(self, use_model=False):
+        logging.info(f"[SCH]: Using model={use_model}")
         csv_path = f"{workspace_dir}/log/request_processing_times.csv"
         write_header = not os.path.exists(csv_path)
         with open(csv_path, 'a') as f:
             while True:
                 requests = self.scheduler_frontend.return_requests()
-                for request in requests:
+                if not requests:
+                    continue
+
+                if use_model and self.model:
+                    time_predictions = self.batched_estimate_time_left(requests)
+                else:
+                    time_predictions = repeat(None)
+
+                for request, req_estimated_time_left in zip(requests, time_predictions):
                     req_start = time.monotonic()
                     request_id = self._initialize_request(request)
                     self.id_to_pipeline_stage[request_id] += 1
@@ -640,7 +658,8 @@ class Scheduler:
 
                     # get already elapsed time
                     # estimate time till completion
-                    req_estimated_time_left = self.estimate_time_left(request)
+                    if not req_estimated_time_left or not use_model:
+                        req_estimated_time_left = self.estimate_time_left(request)
 
                     try:
                         if pipeline_stage >= len(self.computation_graph):
