@@ -11,6 +11,99 @@ import ragoo
 from ragoo import ChromaRetriever, Augmenter, VLLM
 from ragoo.utils import ResponseMetadata
 from collections import defaultdict
+from elasticsearch import Elasticsearch
+from elasticsearch.helpers import bulk
+
+
+class ElasticsearchBM25Retriever(Retriever):
+    """    
+    If using Python3.12 patch `compat.py` as follows
+
+    try:
+        from collections.abs import Mapping
+    except ImportError:
+        from collections import Mapping
+
+    to
+
+    from collections.abc import Mapping
+    """
+
+    def __init__(self, index_name="ircot_docs", host="http://localhost:9200", k=6):
+        """
+        Get from: wget https://artifacts.elastic.co/downloads/elasticsearch/elasticsearch-7.10.2-linux-x86_64.tar.gz
+
+        cd elasticsearch-7.10.2
+        ./bin/elasticsearch
+        """
+        self.client = Elasticsearch(hosts=[host])
+        self.index_name = index_name
+        self.k = k
+
+        if not self.client.indices.exists(index=self.index_name):
+            self.client.indices.create(
+                index=self.index_name,
+                body={
+                    "mappings": {
+                        "properties": {
+                            "content": {"type": "text", "similarity": "BM25"},
+                            "id": {"type": "keyword"},
+                        }
+                    }
+                },
+            )
+
+    def reset(self):
+        if self.client.indices.exists(index=self.index_name):
+            self.client.indices.delete(index=self.index_name)
+
+        self.client.indices.create(
+            index=self.index_name,
+            body={
+                "mappings": {
+                    "properties": {
+                        "content": {"type": "text", "similarity": "BM25"},
+                        "id": {"type": "keyword"},
+                    }
+                }
+            },
+        )
+
+    def add(self, documents, ids=None):
+        self.reset()  # Delete + recreate the index
+
+        if ids is None:
+            ids = [str(i) for i in range(len(documents))]
+
+        actions = [
+            {
+                "_index": self.index_name,
+                "_id": doc_id,
+                "_source": {"id": doc_id, "content": doc},
+            }
+            for doc, doc_id in zip(documents, ids)
+        ]
+        bulk(self.client, actions)
+        print("added documents to Elasticsearch index")
+
+    @ragoo.make
+    def query(self, query_texts, *args, **kwargs):
+        results = []
+        print("Querying Elasticsearch index...")
+        for query in query_texts:
+            if isinstance(query, list) or isinstance(query, tuple):
+                query = query[0]
+            print(f"Query: {query}")
+            res = self.client.search(
+                index=self.index_name,
+                size=self.k,
+                body={"query": {"match": {"content": query}}},
+            )
+            print(f"Response: {res}")
+            docs = [hit["_source"]["content"] for hit in res["hits"]["hits"]]
+            print(f"Docs: {docs}")
+            results.append(docs)
+        return results
 
 
 class IRCoTRetriever(ChromaRetriever):

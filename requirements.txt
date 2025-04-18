@@ -33,3 +33,4 @@ python-igraph
 scikit-learn
 xgboost
 joblib
+elasticsearch==7.10.0
