@@ -84,12 +84,10 @@ class ElasticsearchBM25Retriever(Retriever):
             for doc, doc_id in zip(documents, ids)
         ]
         bulk(self.client, actions)
-        print("added documents to Elasticsearch index")
 
     @ragoo.make
     def query(self, query_texts, *args, **kwargs):
         results = []
-        print("Querying Elasticsearch index...")
         for query in query_texts:
             if isinstance(query, list) or isinstance(query, tuple):
                 query = query[0]
